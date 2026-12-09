@@ -109,7 +109,7 @@ Measured with Lighthouse 12 (default mobile emulation with throttling) against `
 ### 1. Database: Supabase via Vercel
 1. Import the repo into Vercel.
 2. In the project, go to **Storage → Marketplace → Supabase** and create a database. Vercel adds `POSTGRES_PRISMA_URL` and `POSTGRES_URL_NON_POOLING` for you.
-3. To work locally, run `vercel env pull .env`, then `npm run db:push` to create the tables.
+3. Create the tables: open the database in Supabase, go to **SQL Editor**, paste the contents of [`prisma/setup.sql`](prisma/setup.sql) and click **Run**. (Or, from your computer: `vercel env pull .env`, then `npm run db:push`.)
 
 ### 2. Google OAuth
 1. In Google Cloud Console, create a project and enable the **Gmail API** and **Google Calendar API**.
