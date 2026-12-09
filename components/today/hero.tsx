@@ -45,19 +45,23 @@ const TILE: Record<Period, string> = {
   afternoon: "bg-white/10",
   evening: "bg-white/10",
 };
+// Numbers stay the same colour on every tile; a small dot flags the ones that need attention.
 const ALERT: Record<Period, string> = {
-  morning: "text-[#c2341a] dark:text-[#ff9b85]",
-  afternoon: "text-[#ffc2b3]",
-  evening: "text-[#ff9b85]",
+  morning: "bg-[#c2341a] dark:bg-[#ff9b85]",
+  afternoon: "bg-[#ff9b85]",
+  evening: "bg-[#ff9b85]",
 };
 
 function Kpi({ period, value, label, alert, suffix }: { period: Period; value: React.ReactNode; label: string; alert?: boolean; suffix?: string }) {
   return (
     <div className={cn("rounded-xl p-3 sm:p-4", TILE[period])}>
-      <p className={cn("font-heading text-3xl font-semibold tabular-nums leading-none sm:text-4xl", alert && ALERT[period])}>
+      <p className="font-heading text-3xl font-semibold tabular-nums leading-none sm:text-4xl">
         {value}{suffix && <span className="text-base font-medium opacity-90">{suffix}</span>}
       </p>
-      <p className="mt-1.5 text-sm opacity-85">{label}</p>
+      <p className="mt-1.5 flex items-center gap-1.5 text-sm opacity-85">
+        {alert && <span aria-hidden="true" className={cn("size-2 shrink-0 rounded-full", ALERT[period])} />}
+        {label}
+      </p>
     </div>
   );
 }

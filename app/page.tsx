@@ -17,7 +17,8 @@ export default async function Today({ searchParams }: { searchParams: Promise<{ 
   if (!viewer) redirect("/signin");
   const { p } = await searchParams;
   const period: Period = p === "morning" || p === "afternoon" || p === "evening" ? p : currentPeriod();
-  const first = viewer.name?.split(" ")[0];
+  const given = viewer.name?.trim().split(/\s+/)[0];
+  const first = given ? given.charAt(0).toLocaleUpperCase() + given.slice(1) : undefined;
   const { ownerId } = viewer;
 
   return (

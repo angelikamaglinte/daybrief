@@ -8,12 +8,18 @@ export type CalEvent = {
 export type Mail = {
   id: string; threadId: string; from: string; fromName: string; subject: string;
   snippet: string; date: string; unread: boolean; link: string;
+  /** Sent by a mailing list or bulk sender (List-Unsubscribe, List-Id or Precedence: bulk). */
+  bulk?: boolean;
 };
 
 const INTERVIEW = /\b(interview|screening|phone screen|recruiter|hiring manager|technical round|panel|assessment|culture fit|offer call)\b/i;
 
-export function isInterview(text: string) {
-  return INTERVIEW.test(text);
+// Time blocked to get ready for interviews is not an interview.
+const PREP = /\b(prep\w*|practi[cs]e|mock|study)\b/i;
+
+export function isInterview(title: string, description = "") {
+  if (PREP.test(title)) return false;
+  return INTERVIEW.test(`${title} ${description}`);
 }
 
 type GCalItem = {
@@ -36,7 +42,7 @@ export function parseCalendarItems(items: GCalItem[]): CalEvent[] {
         location: e.location,
         link: e.htmlLink?.startsWith("https://") ? e.htmlLink : undefined,
         meet: e.hangoutLink?.startsWith("https://") ? e.hangoutLink : undefined,
-        interview: isInterview(`${title} ${e.description ?? ""}`),
+        interview: isInterview(title, e.description ?? ""),
       };
     });
 }
@@ -70,14 +76,15 @@ export function parseGmailMessage(m: GMessage): Mail {
     date: new Date(Number(m.internalDate ?? Date.now())).toISOString(),
     unread: (m.labelIds ?? []).includes("UNREAD"),
     link: `https://mail.google.com/mail/u/0/#all/${m.threadId}`,
+    bulk: Boolean(header(h, "List-Unsubscribe") || header(h, "List-Id")) || /^(bulk|list|junk)$/i.test(header(h, "Precedence").trim()),
   };
 }
 
 const AUTOMATED = /(no-?reply|do-?not-?reply|notifications?@|mailer|newsletter|alerts?@|jobalert|marketing|news@|updates@)/i;
 
-/** Keep mail from real people; drop automated senders. */
+/** Keep mail from real people; drop automated senders and newsletters or promos. */
 export function needsAttention(mails: Mail[]) {
-  return mails.filter((m) => !AUTOMATED.test(m.from));
+  return mails.filter((m) => !m.bulk && !AUTOMATED.test(m.from));
 }
 
 const ROLE_RE = /(?:application|applying|applied)?\s*(?:for|to)\s+(?:the\s+)?(.+?)(?:\s+(?:position|role|job|opening)\b|\s+at\s+|\s*[-|(.!]|$)/i;

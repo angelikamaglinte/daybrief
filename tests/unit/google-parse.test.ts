@@ -22,6 +22,16 @@ describe("Gmail parsing", () => {
     const kept = needsAttention(["sam@x.com", "no-reply@linkedin.com", "noreply@x.com", "donotreply@bank.ca", "notifications@github.com", "jordan@client.com"].map(mk));
     expect(kept.map((m) => m.from)).toEqual(["sam@x.com", "jordan@client.com"]);
   });
+
+  it("drops bulk mail from ordinary-looking addresses", () => {
+    const msg = (headers: { name: string; value: string }[]) =>
+      parseGmailMessage({ id: "1", threadId: "t", payload: { headers: [{ name: "From", value: "Walmart Canada <hello@walmart.ca>" }, ...headers] } });
+    const promo = msg([{ name: "List-Unsubscribe", value: "<mailto:u@walmart.ca>" }]);
+    const bulk = msg([{ name: "Precedence", value: "bulk" }]);
+    const person = msg([]);
+    expect([promo.bulk, bulk.bulk, person.bulk]).toEqual([true, true, false]);
+    expect(needsAttention([promo, bulk, person])).toEqual([person]);
+  });
 });
 
 describe("guessApplication", () => {
@@ -56,5 +66,12 @@ describe("Calendar parsing", () => {
     expect(isInterview("Technical round – Neo")).toBe(true);
     expect(isInterview("Recruiter call: Helcim")).toBe(true);
     expect(isInterview("Dentist")).toBe(false);
+  });
+
+  it("does not count prep time as an interview", () => {
+    expect(isInterview("Interview Preparation")).toBe(false);
+    expect(isInterview("Mock interview practice")).toBe(false);
+    expect(isInterview("Career Growth - Job Search, Send Applications & Interview Preparations")).toBe(false);
+    expect(isInterview("Neo Financial", "Technical interview with the team")).toBe(true);
   });
 });

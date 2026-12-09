@@ -48,7 +48,7 @@ async function gmailSearch(query: string, max: number): Promise<Result<Mail[]>> 
     const ids = ((list.messages ?? []) as { id: string }[]).map((m) => m.id);
     const msgs = await Promise.all(
       ids.map((id) =>
-        gfetch(token, `https://gmail.googleapis.com/gmail/v1/users/me/messages/${id}?format=metadata&metadataHeaders=From&metadataHeaders=Subject&metadataHeaders=Date`)
+        gfetch(token, `https://gmail.googleapis.com/gmail/v1/users/me/messages/${id}?format=metadata&metadataHeaders=From&metadataHeaders=Subject&metadataHeaders=Date&metadataHeaders=List-Unsubscribe&metadataHeaders=List-Id&metadataHeaders=Precedence`)
       )
     );
     return { ok: true, data: msgs.map(parseGmailMessage) };
