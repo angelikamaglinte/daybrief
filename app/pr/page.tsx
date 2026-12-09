@@ -110,7 +110,7 @@ export default async function PR() {
                   <CardContent className="grid gap-3">
                     {p.summary && <p className="text-sm leading-relaxed">{p.summary}</p>}
                     {steps.length > 0 && <ul aria-label={`Steps for ${p.name}`}>{steps.map((x) => <Step key={x.i} pathwayId={p.id} index={x.i} text={x.text} done={x.done} />)}</ul>}
-                    {p.link && <a href={p.link} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-sm text-primary hover:underline">Official page<ExternalLink className="size-3.5" aria-hidden /></a>}
+                    {p.link && <a href={p.link} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-sm font-medium text-brand-ink hover:underline">Official page<ExternalLink className="size-3.5" aria-hidden /></a>}
                   </CardContent>
                 </Card>
               );

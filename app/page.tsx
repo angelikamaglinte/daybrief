@@ -3,10 +3,9 @@ import { redirect } from "next/navigation";
 import { getViewer } from "@/lib/viewer";
 import { groqEnabled } from "@/lib/groq";
 import { currentPeriod, fmtDate, todayStr, type Period } from "@/lib/time";
-import { Kpis, KpiSkeleton, PeriodTabs, PERIOD_STYLE } from "@/components/today/hero";
+import { Hero, Kpis, KpiSkeleton } from "@/components/today/hero";
 import { SummaryCard } from "@/components/today/summary";
-import { DatesOrDoneCard, DueCard, InboxCard, InterviewsCard, JobSearchCard, ScheduleCard, SectionSkeleton } from "@/components/today/sections";
-import { cn } from "@/lib/utils";
+import { DatesOrDoneCard, DueCard, InboxCard, InterviewsCard, JobSearchCard, ScheduleCard, ScheduleSkeleton, SectionSkeleton } from "@/components/today/sections";
 
 export const dynamic = "force-dynamic";
 
@@ -22,33 +21,32 @@ export default async function Today({ searchParams }: { searchParams: Promise<{ 
   const { ownerId } = viewer;
 
   return (
-    <main id="main" key={period}>
-      <section className={cn("pb-6 pt-8 sm:pb-8 sm:pt-10", PERIOD_STYLE[period])}>
-        <div className="mx-auto grid max-w-6xl gap-5 px-4">
-          <div>
-            <p className="font-medium opacity-80">{fmtDate(todayStr(), { weekday: "long", month: "long", day: "numeric", year: "numeric" })}</p>
-            <h1 className="mt-1 text-4xl font-semibold tracking-tight sm:text-5xl">{GREETING[period]}{first ? `, ${first}` : ""}</h1>
-          </div>
-          <PeriodTabs period={period} />
-          <Suspense fallback={<KpiSkeleton />}>
-            <Kpis ownerId={ownerId} period={period} />
-          </Suspense>
-        </div>
-      </section>
-
-      <div className="mx-auto grid max-w-6xl items-start gap-4 px-4 py-6 md:grid-cols-2 lg:grid-cols-3">
-        {(groqEnabled() || viewer.demo) && (
-          <Suspense fallback={<SectionSkeleton title="Your brief" rows={2} />}>
-            <SummaryCard ownerId={ownerId} period={period} demo={viewer.demo} />
-          </Suspense>
-        )}
-        <Suspense fallback={<SectionSkeleton title="Schedule" rows={5} />}><ScheduleCard period={period} /></Suspense>
-        <Suspense fallback={<SectionSkeleton title="Needs your reply" />}><InboxCard /></Suspense>
-        <Suspense fallback={<SectionSkeleton title="Due" />}><DueCard ownerId={ownerId} period={period} /></Suspense>
-        <Suspense fallback={<SectionSkeleton title="Job search" rows={4} />}><JobSearchCard ownerId={ownerId} /></Suspense>
-        <Suspense fallback={<SectionSkeleton title="Interviews" />}><InterviewsCard /></Suspense>
-        <Suspense fallback={<SectionSkeleton title="Key dates" />}><DatesOrDoneCard ownerId={ownerId} period={period} /></Suspense>
+    <main id="main" key={period} className="mx-auto grid max-w-[1400px] gap-4 px-4 py-4 md:px-6 md:py-6 lg:grid-cols-3">
+      {/* Bento: greeting and numbers on the left, today's timeline in a tall dark card on the right. */}
+      <div className="grid content-start gap-4 lg:col-span-2">
+        <Hero
+          period={period}
+          date={fmtDate(todayStr(), { weekday: "long", month: "long", day: "numeric" })}
+          greeting={`${GREETING[period]}${first ? `, ${first}` : ""}`}
+        />
+        <Suspense fallback={<KpiSkeleton />}>
+          <Kpis ownerId={ownerId} period={period} />
+        </Suspense>
       </div>
+      <div className="lg:relative">
+        <Suspense fallback={<ScheduleSkeleton />}><ScheduleCard period={period} /></Suspense>
+      </div>
+
+      {(groqEnabled() || viewer.demo) && (
+        <Suspense fallback={<SectionSkeleton title="Your brief" rows={2} />}>
+          <SummaryCard ownerId={ownerId} period={period} demo={viewer.demo} />
+        </Suspense>
+      )}
+      <Suspense fallback={<SectionSkeleton title="Needs your reply" />}><InboxCard /></Suspense>
+      <Suspense fallback={<SectionSkeleton title="Due" />}><DueCard ownerId={ownerId} period={period} /></Suspense>
+      <Suspense fallback={<SectionSkeleton title="Job search" rows={4} />}><JobSearchCard ownerId={ownerId} /></Suspense>
+      <Suspense fallback={<SectionSkeleton title="Interviews" className="lg:col-span-2" />}><InterviewsCard /></Suspense>
+      <Suspense fallback={<SectionSkeleton title="Key dates" />}><DatesOrDoneCard ownerId={ownerId} period={period} /></Suspense>
     </main>
   );
 }

@@ -2,9 +2,9 @@ import { cn } from "@/lib/utils";
 
 export function PageShell({ title, description, children, className }: { title: React.ReactNode; description?: React.ReactNode; children: React.ReactNode; className?: string }) {
   return (
-    <main id="main" className={cn("mx-auto max-w-6xl px-4 pb-16", className)}>
+    <main id="main" className={cn("mx-auto max-w-[1400px] px-4 pb-16 md:px-6", className)}>
       <div className="py-8">
-        <h1 className="text-3xl font-semibold tracking-tight sm:text-4xl">{title}</h1>
+        <h1 className="text-3xl font-semibold tracking-tight sm:text-[2.75rem] sm:leading-tight">{title}</h1>
         {description && <p className="mt-2 max-w-prose text-muted-foreground">{description}</p>}
       </div>
       {children}

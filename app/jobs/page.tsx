@@ -86,7 +86,7 @@ export default async function Jobs({ searchParams }: { searchParams: Promise<{ q
         {suggestions.length > 0 && (
           <Card className="border-primary/20 bg-accent/60 lg:col-span-3">
             <CardHeader>
-              <CardTitle className="flex items-center gap-2 text-lg"><Mail className="size-5 text-primary" aria-hidden />Spotted in Gmail</CardTitle>
+              <CardTitle className="flex items-center gap-2 text-lg"><Mail className="size-5 text-brand-ink" aria-hidden />Spotted in Gmail</CardTitle>
               <CardDescription>Application confirmations from the last 14 days that aren’t logged yet. Check the details, then log them.</CardDescription>
             </CardHeader>
             <CardContent>
@@ -96,7 +96,7 @@ export default async function Jobs({ searchParams }: { searchParams: Promise<{ q
                   return (
                     <li key={m.id} className="grid gap-2 py-3 first:pt-0">
                       <p className="text-sm text-muted-foreground">
-                        {m.fromName} · {relDay(todayStr(new Date(m.date)), today)} · <a href={m.link} target="_blank" rel="noreferrer" className="text-primary hover:underline">{m.subject}</a>
+                        {m.fromName} · {relDay(todayStr(new Date(m.date)), today)} · <a href={m.link} target="_blank" rel="noreferrer" className="font-medium text-brand-ink underline-offset-2 hover:underline">{m.subject}</a>
                       </p>
                       <div className="flex flex-wrap items-end gap-2">
                         <ActionForm action={addApplication} className="grid flex-1 gap-2 sm:grid-cols-[1fr_1fr_auto_auto] sm:items-end">

@@ -3,7 +3,7 @@
   "short_name": "DayBrief",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#ffffff",
-  "theme_color": "#1240e0",
+  "background_color": "#f6f4f2",
+  "theme_color": "#17120f",
   "icons": [{ "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml" }]
 }

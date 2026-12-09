@@ -36,9 +36,9 @@ export async function SummaryCard({ ownerId, period, demo }: { ownerId: string; 
   const saved = demo ? "" : await getSetting(ownerId, `summary:${todayStr()}:${period}`);
   const summary = demo ? templateBrief(facts) : saved;
   return (
-    <Card className="border-primary/20 bg-accent/60 md:col-span-2 lg:col-span-3">
+    <Card className="bg-accent/70 lg:col-span-3">
       <CardHeader>
-        <CardTitle className="flex items-center gap-2 text-lg"><Sparkles className="size-5 text-primary" aria-hidden />Your {period} brief</CardTitle>
+        <CardTitle className="flex items-center gap-2 text-lg"><span aria-hidden className="grid size-10 place-items-center rounded-xl bg-brand text-white"><Sparkles className="size-5" /></span>Your {period} brief</CardTitle>
         {!demo && (
           <CardAction>
             <ActionForm action={writeSummary} reset={false}>

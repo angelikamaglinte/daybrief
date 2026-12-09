@@ -12,7 +12,7 @@ export function ColumnChart({ data, highlight, label }: { data: { label: string;
         <BarChart data={data} margin={{ top: 18, left: 0, right: 0, bottom: 0 }} accessibilityLayer>
           <XAxis dataKey="label" tickLine={false} axisLine={false} tickMargin={6} fontSize={12} interval={0} />
           <ChartTooltip cursor={false} content={<ChartTooltipContent hideIndicator />} />
-          <Bar dataKey="count" radius={4} minPointSize={2}>
+          <Bar dataKey="count" radius={8} minPointSize={3}>
             {data.map((_, i) => <Cell key={i} fill={i === highlight ? "var(--chart-2)" : "var(--color-count)"} />)}
             <LabelList dataKey="count" position="top" fontSize={12} className="fill-foreground" formatter={(v: unknown) => (Number(v) ? String(v) : "")} />
           </Bar>
@@ -32,7 +32,7 @@ export function RowChart({ data, label }: { data: { label: string; count: number
           <YAxis dataKey="label" type="category" tickLine={false} axisLine={false} width={96} fontSize={13} />
           <XAxis type="number" hide />
           <ChartTooltip cursor={false} content={<ChartTooltipContent hideIndicator />} />
-          <Bar dataKey="count" fill="var(--color-count)" radius={4} minPointSize={2}>
+          <Bar dataKey="count" fill="var(--color-count)" radius={8} minPointSize={2}>
             <LabelList dataKey="count" position="right" fontSize={12} className="fill-foreground" />
           </Bar>
         </BarChart>
