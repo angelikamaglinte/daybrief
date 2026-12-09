@@ -1,52 +1,155 @@
 # Life Dashboard
 
-One place to see your day: Gmail, Google Calendar, tasks, job applications and PR goals, grouped into a **morning**, **afternoon** and **evening** brief.
+One screen for the day: Gmail, Google Calendar, tasks, job applications and Canadian PR goals, grouped into a **morning**, **afternoon** and **evening** brief.
 
-| Page | What it shows |
+**[Try the live demo →](https://YOUR-DEPLOYMENT.vercel.app/demo)** No sign-in needed. It loads made-up data, which is wiped after 24 hours.
+
+![Morning brief](docs/today-morning.png)
+
+<!-- GIF placeholder: record a 10–15 second walkthrough (morning brief → tick a task → log an application) and save it as docs/walkthrough.gif -->
+<!-- ![Walkthrough](docs/walkthrough.gif) -->
+
+## Why I built it
+
+Every morning I checked Gmail, then Calendar, then a notes file of invoices and timesheets, then a spreadsheet of job applications. This app pulls all of that into one brief that changes with the time of day:
+
+- **Morning:** what's coming today, who needs a reply, what's due.
+- **Afternoon:** what's left of today.
+- **Evening:** tomorrow's schedule, plus what you finished today.
+
+## Features
+
+| Page | What it does |
 | --- | --- |
-| **Today** | The brief for this time of day: schedule (interviews flagged), unread emails from real people, tasks due, job-search progress, upcoming interviews, key dates. The evening brief shows tomorrow plus what you finished today. Optional AI summary via Groq. |
-| **Tasks** | Your to-dos. Repeating tasks (weekly QuickBooks timesheet, monthly invoices) jump to their next date when ticked. |
-| **Jobs** | Log applications, weekly goal, daily and 8-week charts, status and source breakdown, PR-eligible share. Suggests applications it spots in Gmail confirmation emails. |
-| **PR** | Target roles (NOC/TEER), pathways with step checklists (starter set: CEC and Alberta AAIP streams), and an import box for your PR agent's export. |
-| **Tracking** | Countdowns (PGWP expiry, passport, language test) and a Canadian Experience Class hours calculator. |
+| **Today** | The brief for this time of day: schedule with interviews flagged, unread mail from real people (newsletters and no-reply senders filtered out), tasks due, job-search progress, upcoming interviews and key dates. An optional AI summary is written by Groq. |
+| **Tasks** | To-dos with categories. A repeating task, like the weekly QuickBooks timesheet or a monthly invoice, moves to its next date when you tick it. |
+| **Jobs** | Log applications and set a weekly goal. Charts show this week, the last 8 weeks, status and source. It also suggests applications it spots in Gmail confirmation emails. |
+| **PR** | Target roles (NOC/TEER) and pathway checklists: Canadian Experience Class and the Alberta AAIP streams. Paste in an export from your PR agent to import it. |
+| **Tracking** | Countdowns (PGWP expiry, passport, language test) and a Canadian Experience Class hours calculator. It applies the real rules: 30 h/week cap, 3-year window, no self-employed, student or TEER 4–5 work. |
 
-Google access is **read-only**: the app never sends, edits or deletes mail or events.
+Google access is **read-only**. The app never sends, edits or deletes mail or events.
 
-## Setup (about 20 minutes, once)
+| | |
+| --- | --- |
+| ![Evening brief, dark mode](docs/today-evening-dark.png) | ![Jobs](docs/jobs.png) |
+| ![PR](docs/pr.png) | ![Tracking](docs/tracking.png) |
 
-### 1. Database (Neon, free)
-1. Create a project at neon.tech.
-2. Copy the **pooled** connection string into `DATABASE_URL` and the **direct** one into `DIRECT_URL`.
+<p align="center"><img src="docs/phone-afternoon.png" alt="Afternoon brief on a phone" width="320"></p>
 
-### 2. Google sign-in
-1. Go to console.cloud.google.com and create a project (e.g. "Life Dashboard").
-2. **APIs & Services → Library**: enable **Gmail API** and **Google Calendar API**.
-3. **OAuth consent screen**: choose *External*, fill in the app name and your email, add the scopes `gmail.readonly` and `calendar.readonly`, and add your Gmail address under **Test users**.
-4. **Credentials → Create credentials → OAuth client ID → Web application**. Add these redirect URIs:
-   - `http://localhost:3000/api/auth/callback/google`
-   - `https://YOUR-VERCEL-URL/api/auth/callback/google` (add this once you've deployed)
-5. Copy the client ID and secret into `AUTH_GOOGLE_ID` and `AUTH_GOOGLE_SECRET`.
+## Tech stack
 
-> While the consent screen is in *Testing*, Google expires the sign-in after 7 days, so you'll sign in again weekly. To avoid that, click **Publish app**. For a personal app you can skip Google's verification and accept the "unverified app" warning on your own account.
+| Layer | Choice |
+| --- | --- |
+| Framework | Next.js 15 (App Router, Server Components, Server Actions, streaming Suspense), React 19, TypeScript |
+| UI | shadcn/ui on Radix, Tailwind CSS 4, Recharts, next-themes (dark mode), sonner |
+| Auth | Auth.js v5 with Google (read-only Gmail and Calendar scopes) |
+| Data | Postgres on Supabase (added through the Vercel Marketplace), Prisma |
+| Validation | Zod on every form and import |
+| AI (optional) | Groq (Llama 3.3 70B) for briefs and for turning plain-text PR notes into structured data |
+| Testing | Vitest (unit), Playwright (end-to-end, desktop and phone), axe-core (WCAG 2.2 AA) |
+| CI / hosting | GitHub Actions, Vercel, Vercel Analytics and Speed Insights |
 
-### 3. Run locally
-```bash
-cp .env.example .env    # then fill it in
-npm install
-npm run db:push         # creates the tables
-npm run dev             # http://localhost:3000
+## Architecture
+
+```mermaid
+flowchart LR
+  B[Browser] -->|"page request + encrypted session cookie"| MW[Middleware: session or demo cookie]
+  MW --> RSC[Server Components: one Suspense section per card]
+  B -->|form posts| SA[Server Actions + Zod]
+  RSC --> Q[Queries scoped by ownerId]
+  SA --> Q
+  Q --> PG[(Supabase Postgres)]
+  RSC --> G[Google adapter]
+  G -->|"server-only access token, refreshed when expired"| GAPI[Gmail + Calendar REST APIs]
+  G -.->|demo mode| DD[Generated demo data]
+  SA -.->|optional| GR[Groq API]
 ```
 
-### 4. Deploy to Vercel
-1. Import this repo at vercel.com/new.
-2. Add every variable from `.env` under **Settings → Environment Variables**.
-3. Deploy, then add the production callback URL to your Google OAuth client (step 2.4).
-4. On your phone, open the site and choose **Add to Home Screen**. It opens like an app.
+Each card on the Today page is its own Suspense boundary. A slow Gmail call doesn't hold up the tasks or the job stats: each card streams in as soon as its data is ready.
 
-### 5. Optional: Groq
-Add `GROQ_API_KEY` to get a "Write my brief" button on the Today page, and to have plain-text PR notes organized into roles and pathways on import.
+## Decisions and trade-offs
 
-## Notes
-- Emails count as "needs reply" when they're unread, in the inbox, from the last 3 days, outside Promotions/Social/Updates/Forums, and not from a no-reply address.
-- Calendar events count as interviews when the title or description mentions interview, screening, recruiter, hiring manager, panel, assessment and similar words.
-- PR information is a starting point, not advice. Confirm current rules on canada.ca and alberta.ca.
+**Auth.js instead of Supabase Auth.** The app needs Google *API* access, not just a login. Auth.js returns Google's refresh token directly, so I refresh access tokens myself in a few lines. That kept Supabase to one job (Postgres) and meant one less dashboard to configure.
+
+**Google tokens never reach the browser.** They live only in Auth.js's encrypted, httpOnly cookie. The `session` callback strips them out, so `useSession()` can't leak them, and server code reads them through a `server-only` module.
+
+**Read-only scopes.** `gmail.readonly` and `calendar.readonly` are enough to build a brief. Asking for less makes the consent screen less alarming and lowers the risk if something goes wrong.
+
+**Every row has an owner.** Each table has an `ownerId`, and every query and mutation filters on it (`updateMany`/`deleteMany` with `ownerId`, never update-by-id alone). Signed-in users and demo visitors share one code path, and no one can touch someone else's rows.
+
+**A demo that's the real app.** `/demo` creates a short-lived owner ID in an httpOnly cookie and seeds sample data dated around today, so the briefs always look current. Gmail and Calendar are swapped for generated data. Demo sessions expire after 24 hours, are capped at 500 at a time and 150 rows each, and the AI features are turned off in the demo so visitors can't spend my API quota.
+
+**Dates are stored as local `YYYY-MM-DD` strings.** "Due today" means today in Alberta, not in UTC. Plain date strings avoid a whole class of off-by-one bugs around midnight and daylight saving. The time zone is set by one env var.
+
+**Validation at the edge of every action.** Server Actions are public endpoints, so each one parses its input with Zod. Links must be `https://`, so `javascript:` URLs can't be stored. Unknown select values fall back to safe defaults.
+
+**Remounting the Today page per brief.** Switching between briefs sometimes did nothing: React kept waiting on the old page's streamed sections. Giving `<main>` a `key` per brief makes each switch a fresh tree. I found this through a Playwright test that kept failing, reproduced it in about 1 of every 5 tries with a script, then confirmed the fix with 0 failures in 105 tries.
+
+## Quality
+
+- **43 unit tests:** date math in a fixed time zone, repeating-task scheduling, CEC hour rules, Gmail parsing and filtering, brief templates, validation and demo data.
+- **11 end-to-end tests** run on the demo against a production build. They cover all three briefs, adding and ticking tasks, logging applications (including one spotted in Gmail), PR import, tracking, sign-out from the demo, and the phone layout.
+- **Accessibility:** every page is checked with axe for WCAG 2.2 A/AA in light and dark mode. Other a11y work: a skip link, real headings on every card, labelled controls, 44 px touch targets on phones, and a reduced-motion setting.
+- **CI** runs lint, typecheck, unit tests, build and end-to-end tests against a Postgres service on every push and pull request.
+
+### Lighthouse
+
+Measured with Lighthouse 12 (default mobile emulation with throttling) against `next start` on a local build, not the Vercel deployment:
+
+| Page | Performance | Accessibility | Best practices | SEO |
+| --- | --- | --- | --- | --- |
+| Sign in | 94 | 100 | 100 | 100 |
+| Today (demo) | 77 | 100 | 100 | n/a* |
+| Jobs (demo) | 81 | 100 | 100 | n/a* |
+
+\* Signed-in pages are deliberately blocked in `robots.txt`, so Lighthouse marks them as not crawlable.
+
+## Run it yourself
+
+### 1. Database: Supabase via Vercel
+1. Import the repo into Vercel.
+2. In the project, go to **Storage → Marketplace → Supabase** and create a database. Vercel adds `POSTGRES_PRISMA_URL` and `POSTGRES_URL_NON_POOLING` for you.
+3. To work locally, run `vercel env pull .env`, then `npm run db:push` to create the tables.
+
+### 2. Google OAuth
+1. In Google Cloud Console, create a project and enable the **Gmail API** and **Google Calendar API**.
+2. Set up the **OAuth consent screen**: External, in Testing mode, with your own Google account added as a test user.
+3. Create an **OAuth client ID** (Web application) with these redirect URIs:
+   - `http://localhost:3000/api/auth/callback/google`
+   - `https://YOUR-DEPLOYMENT.vercel.app/api/auth/callback/google`
+4. Put the client ID and secret in `AUTH_GOOGLE_ID` and `AUTH_GOOGLE_SECRET`.
+
+### 3. Environment variables
+Copy `.env.example` to `.env` and fill it in. Add the same values in Vercel → Settings → Environment Variables.
+
+| Variable | Required | Notes |
+| --- | --- | --- |
+| `POSTGRES_PRISMA_URL`, `POSTGRES_URL_NON_POOLING` | yes | Filled in by the Supabase integration |
+| `AUTH_SECRET` | yes | `npx auth secret` |
+| `AUTH_GOOGLE_ID`, `AUTH_GOOGLE_SECRET` | yes | From step 2 |
+| `ALLOWED_EMAIL` | recommended | Only this Google account can sign in with Google. If it's empty, any account can sign in, each with its own separate data |
+| `TIME_ZONE` | no | Defaults to `America/Edmonton` |
+| `GROQ_API_KEY`, `GROQ_MODEL` | no | Turns on AI briefs and plain-text PR import |
+
+### 4. Develop and test
+```bash
+npm install
+npm run dev
+```
+```bash
+npm run lint && npm run typecheck && npm test
+```
+```bash
+npm run build && npm run test:e2e
+```
+
+Vercel Analytics and Speed Insights load only on Vercel, so local runs send nothing.
+
+## What I'd build next
+
+- **Push or email the brief:** a Vercel Cron job that sends the morning brief at 7 a.m.
+- **Reply drafts:** with an extra, opt-in scope, draft (never send) replies to the emails that need one.
+- **Calendar write-back:** turn an interview email into a calendar event with one click.
+- **Invoice amounts and totals:** track what's been billed and paid per contractor project.
+- **Job pipeline board:** drag applications between statuses, with time-in-stage analytics.
+- **Offline-first PWA:** cache the last brief so it opens instantly on the phone.

@@ -1,0 +1,40 @@
+import { describe, expect, it } from "vitest";
+import { applicationSchema, prExportSchema, taskSchema, workSchema } from "@/lib/validation";
+
+describe("form validation", () => {
+  const valid = { company: "Benevity", role: "Frontend Developer", appliedOn: "2026-12-09", source: "LinkedIn", status: "Applied", noc: "", link: "", notes: "", gmailId: "" };
+
+  it("accepts a normal application and normalizes blanks", () => {
+    const r = applicationSchema.parse({ ...valid, prEligible: "on" });
+    expect(r).toMatchObject({ prEligible: true, noc: null, link: null, notes: null });
+  });
+
+  it("rejects non-https links, bad NOC codes and missing fields", () => {
+    expect(applicationSchema.safeParse({ ...valid, link: "http://x.com" }).success).toBe(false);
+    expect(applicationSchema.safeParse({ ...valid, link: "javascript:alert(1)" }).success).toBe(false);
+    expect(applicationSchema.safeParse({ ...valid, noc: "2123" }).success).toBe(false);
+    expect(applicationSchema.safeParse({ ...valid, company: "  " }).success).toBe(false);
+    expect(applicationSchema.safeParse({ ...valid, appliedOn: "Dec 9" }).success).toBe(false);
+  });
+
+  it("falls back to safe defaults for unknown choices", () => {
+    expect(applicationSchema.parse({ ...valid, source: "Telegram", status: "Hired?" })).toMatchObject({ source: "Other", status: "Applied" });
+    expect(taskSchema.parse({ title: "x", category: "??", due: "", repeat: "hourly", notes: "" })).toMatchObject({ category: "Personal", repeat: "none", due: null });
+  });
+
+  it("treats fields a form leaves out as blank, but still requires required ones", () => {
+    expect(taskSchema.parse({ title: "Email accountant" })).toMatchObject({ notes: null, due: null, repeat: "none" });
+    expect(taskSchema.safeParse({}).success).toBe(false);
+  });
+
+  it("bounds work hours", () => {
+    expect(workSchema.parse({ employer: "E", role: "", teer: "9", start: "2026-01-01", end: "", hoursPerWeek: "500" })).toMatchObject({ teer: "1", hoursPerWeek: 40, end: null });
+  });
+
+  it("parses a PR agent export and ignores extra fields", () => {
+    const r = prExportSchema.parse({ roles: [{ title: "Developer", noc: 21232, teer: 1 }], keyDates: [{ label: "PGWP expiry", date: "2027-07-11" }], extra: true });
+    expect(r.roles[0]).toMatchObject({ noc: "21232", teer: "1" });
+    expect(r.pathways).toEqual([]);
+    expect(prExportSchema.safeParse({ keyDates: [{ label: "x", date: "soon" }] }).success).toBe(false);
+  });
+});

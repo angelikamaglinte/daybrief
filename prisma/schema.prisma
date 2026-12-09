@@ -2,79 +2,102 @@ generator client {
   provider = "prisma-client-js"
 }
 
+// Supabase Postgres. When Supabase is added through the Vercel Marketplace,
+// Vercel fills in both variables automatically.
 datasource db {
   provider  = "postgresql"
-  url       = env("DATABASE_URL")
-  directUrl = env("DIRECT_URL")
+  url       = env("POSTGRES_PRISMA_URL")       // pooled (pgbouncer), used at runtime
+  directUrl = env("POSTGRES_URL_NON_POOLING")  // direct, used for migrations
 }
 
-// Dates are stored as "YYYY-MM-DD" strings in your local time zone,
-// so "today" never shifts because of UTC.
+// Every row belongs to an owner: the signed-in user's email, or "demo_<id>" for a
+// temporary demo visitor. Demo data is deleted after 24 hours.
+// Dates are "YYYY-MM-DD" strings in the owner's time zone, so "today" never shifts with UTC.
 
 model Task {
-  id        String   @id @default(cuid())
+  id        String    @id @default(cuid())
+  ownerId   String
   title     String
-  category  String   @default("Personal") // Personal, Work, Invoice, Timesheet, Job search, PR
+  category  String    @default("Personal")
   due       String?
-  repeat    String   @default("none") // none, weekly, biweekly, monthly
+  repeat    String    @default("none") // none | weekly | biweekly | monthly
   notes     String?
-  done      Boolean  @default(false)
+  done      Boolean   @default(false)
   doneAt    DateTime?
   lastDone  String?
-  createdAt DateTime @default(now())
+  createdAt DateTime  @default(now())
+
+  @@index([ownerId, done, due])
 }
 
 model JobApplication {
-  id          String   @id @default(cuid())
-  company     String
-  role        String
-  appliedOn   String
-  source      String   @default("LinkedIn")
-  status      String   @default("Applied") // Applied, Screening, Interview, Offer, Rejected, No response
-  prEligible  Boolean  @default(false)
-  noc         String?
-  link        String?
-  notes       String?
-  gmailId     String?  @unique
-  createdAt   DateTime @default(now())
+  id         String   @id @default(cuid())
+  ownerId    String
+  company    String
+  role       String
+  appliedOn  String
+  source     String   @default("LinkedIn")
+  status     String   @default("Applied")
+  prEligible Boolean  @default(false)
+  noc        String?
+  link       String?
+  notes      String?
+  gmailId    String?
+  createdAt  DateTime @default(now())
+
+  @@unique([ownerId, gmailId])
+  @@index([ownerId, appliedOn])
 }
 
 model PrRole {
   id        String   @id @default(cuid())
+  ownerId   String
   title     String
   noc       String?
   teer      String?
   notes     String?
   createdAt DateTime @default(now())
+
+  @@index([ownerId])
 }
 
 model PrPathway {
   id        String   @id @default(cuid())
+  ownerId   String
   name      String
-  status    String   @default("Researching") // Researching, Eligible, Preparing, Submitted, Not eligible
+  status    String   @default("Researching")
   summary   String?
-  steps     String? // one step per line; lines starting with [x] are done
+  steps     String? // one per line; "[x] " prefix = done
   link      String?
   createdAt DateTime @default(now())
+
+  @@index([ownerId])
 }
 
 model PrNote {
   id        String   @id @default(cuid())
+  ownerId   String
   title     String
   body      String
   createdAt DateTime @default(now())
+
+  @@index([ownerId])
 }
 
 model KeyDate {
   id        String   @id @default(cuid())
+  ownerId   String
   label     String
   date      String
   notes     String?
   createdAt DateTime @default(now())
+
+  @@index([ownerId])
 }
 
 model WorkPeriod {
   id           String   @id @default(cuid())
+  ownerId      String
   employer     String
   role         String
   teer         String   @default("1")
@@ -84,9 +107,19 @@ model WorkPeriod {
   selfEmployed Boolean  @default(false)
   student      Boolean  @default(false)
   createdAt    DateTime @default(now())
+
+  @@index([ownerId])
 }
 
 model Setting {
-  key   String @id
-  value String
+  ownerId String
+  key     String
+  value   String
+
+  @@id([ownerId, key])
+}
+
+model DemoSession {
+  id        String   @id
+  createdAt DateTime @default(now())
 }

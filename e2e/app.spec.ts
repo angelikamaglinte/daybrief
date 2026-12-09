@@ -1,0 +1,115 @@
+import { expect, test } from "@playwright/test";
+import { expectAccessible, startDemo } from "./helpers";
+
+test("visitors without a session are sent to sign in", async ({ page }) => {
+  await page.goto("/jobs");
+  await expect(page).toHaveURL(/\/signin$/);
+  await expect(page.getByRole("button", { name: "Sign in with Google" })).toBeVisible();
+  await expectAccessible(page);
+});
+
+test("the three briefs show the right parts of the day", async ({ page }) => {
+  await startDemo(page);
+  await page.getByRole("link", { name: "Morning brief" }).click();
+  // Scope to #main: while a Suspense section streams in, Next keeps a hidden copy outside it.
+  const main = page.locator("#main");
+  await expect(main.getByText("Today’s schedule")).toBeVisible();
+  await expect(main.getByText("Needs your reply")).toBeVisible();
+  await expect(main.getByText("Interview confirmation: Frontend Developer")).toBeVisible();
+  await expect(page.getByText("You appeared in 12 searches")).toHaveCount(0); // automated mail filtered out
+  await expect(main.getByText(/^Big one first:/)).toBeVisible();
+
+  await page.waitForLoadState("networkidle"); // wait for the morning sections to finish streaming
+  await page.getByRole("link", { name: "Evening brief" }).click();
+  await expect(page).toHaveURL(/p=evening/);
+  await expect(page.getByRole("heading", { name: "Good evening, Alex" })).toBeVisible();
+  await expect(main.getByText("Tomorrow", { exact: true })).toBeVisible();
+  await expect(main.getByText("Done today", { exact: true })).toBeVisible();
+  await expect(main.getByText("Technical interview: Neo Financial").first()).toBeVisible();
+});
+
+test("tasks: add one, and a repeating task moves to its next date when ticked", async ({ page }) => {
+  await startDemo(page);
+  await page.getByRole("navigation", { name: "Sections" }).getByRole("link", { name: "Tasks" }).click();
+  await page.getByLabel("What needs doing").fill("Email accountant about GST");
+  await page.getByRole("button", { name: "Add task" }).click();
+  await expect(page.getByText("Task added")).toBeVisible();
+  await expect(page.getByText("Email accountant about GST")).toBeVisible();
+
+  const timesheet = page.getByRole("listitem").filter({ hasText: "Submit weekly timesheet on QuickBooks" });
+  await timesheet.getByRole("checkbox").click();
+  await expect(page.getByText(/^Done\. Next one is due/)).toBeVisible();
+  await expect(timesheet).toContainText("last done today");
+  await expectAccessible(page);
+});
+
+test("jobs: log an application and see it counted", async ({ page }) => {
+  await startDemo(page);
+  await page.goto("/jobs");
+  const heading = page.getByRole("heading", { level: 1 });
+  const before = Number((await heading.textContent())!.match(/^(\d+)/)?.[1]);
+  await page.getByLabel("Company", { exact: true }).first().fill("Arcurve");
+  await page.getByLabel("Role", { exact: true }).first().fill("React Developer");
+  await page.getByText("Counts toward PR (TEER 0–3)").click();
+  await page.getByRole("button", { name: "Log application" }).click();
+  await expect(page.getByText("Logged React Developer at Arcurve")).toBeVisible();
+  await expect(heading).toContainText(`${before + 1} of 10`);
+  await expect(page.getByRole("cell", { name: /^React Developer/ })).toBeVisible();
+  await expectAccessible(page);
+});
+
+test("jobs: log an application spotted in Gmail", async ({ page }) => {
+  await startDemo(page);
+  await page.goto("/jobs");
+  const spotted = page.locator("li").filter({ hasText: "Thank you for applying to Shopify" });
+  await expect(spotted.getByLabel("Role")).toHaveValue("Developer, Front End");
+  await spotted.getByRole("button", { name: "Log", exact: true }).click();
+  await expect(page.getByText("Logged Developer, Front End at Shopify")).toBeVisible();
+  await expect(page.getByText("Thank you for applying to Shopify")).toHaveCount(0);
+});
+
+test("PR: import an agent export", async ({ page }) => {
+  await startDemo(page);
+  await page.goto("/pr");
+  await page.getByLabel("Paste your agent's export").fill(
+    '```json\n{"roles":[{"title":"Data analysts","noc":"21223","teer":1}],"keyDates":[{"label":"CELPIP booked","date":"2027-02-01"}]}\n```'
+  );
+  await page.getByRole("button", { name: "Import" }).click();
+  await expect(page.getByText("Imported 2 items.")).toBeVisible();
+  await expect(page.getByText("Data analysts")).toBeVisible();
+  const step = page.getByRole("checkbox", { name: "Book and take a language test (CELPIP-General or IELTS General)" });
+  await step.click();
+  await expect(step).toBeChecked();
+  await expectAccessible(page);
+});
+
+test("tracking: PGWP countdown, CEC hours and adding a date", async ({ page }) => {
+  await startDemo(page);
+  await page.goto("/tracking");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(/\d+ days left on your PGWP/);
+  await expect(page.getByText("Self-employed", { exact: true })).toBeVisible(); // contract work doesn't count
+  await page.getByLabel("What").fill("Passport renewal appointment");
+  await page.getByLabel("Date", { exact: true }).fill("2027-03-01");
+  await page.getByRole("button", { name: "Add date" }).click();
+  await expect(page.getByText("Passport renewal appointment")).toBeVisible();
+  await expectAccessible(page);
+});
+
+test.describe("dark mode", () => {
+  test.use({ colorScheme: "dark" });
+  test("every page is accessible in dark mode", async ({ page }) => {
+  await startDemo(page);
+  for (const path of ["/?p=morning", "/?p=afternoon", "/?p=evening", "/tasks", "/jobs", "/pr", "/tracking"]) {
+    await page.goto(path);
+    await expectAccessible(page);
+  }
+  });
+});
+
+test("exiting the demo deletes it and returns to sign in", async ({ page }) => {
+  await startDemo(page);
+  await page.getByRole("button", { name: "Exit demo" }).click();
+  await expect(page).toHaveURL(/\/signin$/);
+  await page.goto("/");
+  await expect(page).toHaveURL(/\/signin$/);
+});

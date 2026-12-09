@@ -1,284 +1,320 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { z } from "zod";
 import { db, setSetting } from "./db";
-import { addDays, addMonths, dow, todayStr } from "./time";
+import { addDays, addMonths, currentPeriod, dow, todayStr } from "./time";
 import { STARTER_PATHWAYS } from "./starters";
 import { groqChat, groqEnabled } from "./groq";
-import { auth } from "@/auth";
+import { advanceRepeating, type Repeat } from "./tasks";
+import { requireViewer, type Viewer } from "./viewer";
+import { DEMO_ROW_LIMIT } from "./demo-session";
+import * as V from "./validation";
 
-async function guard() {
-  const s = await auth();
-  if (!s) throw new Error("Not signed in");
-}
-const str = (f: FormData, k: string) => String(f.get(k) ?? "").trim();
-const opt = (f: FormData, k: string) => str(f, k) || null;
+export type ActionResult = { ok: boolean; message: string };
+const ok = (message: string): ActionResult => ({ ok: true, message });
+const fail = (message: string): ActionResult => ({ ok: false, message });
 const refresh = () => revalidatePath("/", "layout");
 
+function parse<T extends z.ZodType>(schema: T, f: FormData): z.infer<T> | string {
+  const r = schema.safeParse(V.formObject(f));
+  if (r.success) return r.data;
+  const issue = r.error.issues[0];
+  return `${issue.path.join(".") || "Input"}: ${issue.message}`;
+}
+
+async function roomFor(v: Viewer, count: () => Promise<number>) {
+  if (v.demo && (await count()) >= DEMO_ROW_LIMIT) throw new Error("The demo has a limit on how much it saves.");
+}
+
 /* ---------- Tasks ---------- */
-export async function addTask(f: FormData) {
-  await guard();
-  const title = str(f, "title");
-  if (!title) return;
-  await db.task.create({
-    data: { title, category: str(f, "category") || "Personal", due: opt(f, "due"), repeat: str(f, "repeat") || "none", notes: opt(f, "notes") },
-  });
+export async function addTask(_: unknown, f: FormData): Promise<ActionResult> {
+  const v = await requireViewer();
+  const d = parse(V.taskSchema, f);
+  if (typeof d === "string") return fail(d);
+  await roomFor(v, () => db.task.count({ where: { ownerId: v.ownerId } }));
+  await db.task.create({ data: { ...d, ownerId: v.ownerId } });
   refresh();
+  return ok("Task added");
 }
 
-export async function updateTask(f: FormData) {
-  await guard();
-  await db.task.update({
-    where: { id: str(f, "id") },
-    data: { title: str(f, "title"), category: str(f, "category"), due: opt(f, "due"), repeat: str(f, "repeat") || "none", notes: opt(f, "notes") },
-  });
+export async function updateTask(_: unknown, f: FormData): Promise<ActionResult> {
+  const v = await requireViewer();
+  const d = parse(V.taskSchema.extend(V.id.shape), f);
+  if (typeof d === "string") return fail(d);
+  const { id, ...data } = d;
+  await db.task.updateMany({ where: { id, ownerId: v.ownerId }, data });
   refresh();
-}
-
-function nextDue(due: string, repeat: string) {
-  if (repeat === "weekly") return addDays(due, 7);
-  if (repeat === "biweekly") return addDays(due, 14);
-  if (repeat === "monthly") return addMonths(due, 1);
-  return due;
+  return ok("Saved");
 }
 
 // Completing a repeating task moves it to its next due date instead of closing it.
-export async function toggleTask(f: FormData) {
-  await guard();
-  const t = await db.task.findUnique({ where: { id: str(f, "id") } });
-  if (!t) return;
+export async function toggleTask(id: string): Promise<ActionResult> {
+  const v = await requireViewer();
+  const t = await db.task.findFirst({ where: { id, ownerId: v.ownerId } });
+  if (!t) return fail("Task not found");
+  const today = todayStr();
   if (!t.done && t.repeat !== "none") {
-    let due = nextDue(t.due ?? todayStr(), t.repeat);
-    while (due <= todayStr()) due = nextDue(due, t.repeat);
-    await db.task.update({ where: { id: t.id }, data: { due, lastDone: todayStr() } });
-  } else {
-    await db.task.update({ where: { id: t.id }, data: { done: !t.done, doneAt: t.done ? null : new Date(), lastDone: t.done ? null : todayStr() } });
+    const due = advanceRepeating(t.due, t.repeat as Repeat, today);
+    await db.task.update({ where: { id }, data: { due, lastDone: today } });
+    refresh();
+    return ok(`Done. Next one is due ${due}`);
   }
+  await db.task.update({ where: { id }, data: { done: !t.done, doneAt: t.done ? null : new Date(), lastDone: t.done ? null : today } });
   refresh();
+  return ok(t.done ? "Reopened" : "Done");
 }
 
-export async function deleteTask(f: FormData) {
-  await guard();
-  await db.task.delete({ where: { id: str(f, "id") } });
+export async function deleteTask(id: string): Promise<ActionResult> {
+  const v = await requireViewer();
+  await db.task.deleteMany({ where: { id, ownerId: v.ownerId } });
   refresh();
+  return ok("Deleted");
 }
 
-export async function addStarterReminders(f: FormData) {
-  await guard();
+export async function addStarterReminders(_: unknown, f: FormData): Promise<ActionResult> {
+  const v = await requireViewer();
+  const d = parse(V.starterReminders, f);
+  if (typeof d === "string") return fail(d);
   const today = todayStr();
   const friday = addDays(today, (5 - dow(today) + 7) % 7);
-  const projects = str(f, "projects").split(",").map((p) => p.trim()).filter(Boolean);
-  const invoiceDay = Number(str(f, "invoiceDay")) || 1;
-  const [y, m, d] = today.split("-").map(Number);
-  let invoiceDue = `${y}-${String(m).padStart(2, "0")}-${String(Math.min(invoiceDay, 28)).padStart(2, "0")}`;
-  if (invoiceDay < d) invoiceDue = addMonths(invoiceDue, 1);
-  await db.task.create({ data: { title: "Submit weekly timesheet on QuickBooks", category: "Timesheet", due: friday, repeat: "weekly" } });
-  for (const p of projects.length ? projects : ["my project"]) {
-    await db.task.create({ data: { title: `Send invoice: ${p}`, category: "Invoice", due: invoiceDue, repeat: "monthly" } });
-  }
+  const [y, m, day] = today.split("-").map(Number);
+  let invoiceDue = `${y}-${String(m).padStart(2, "0")}-${String(d.invoiceDay).padStart(2, "0")}`;
+  if (d.invoiceDay < day) invoiceDue = addMonths(invoiceDue, 1);
+  const projects = d.projects.split(",").map((p) => p.trim()).filter(Boolean).slice(0, 10);
+  await db.task.createMany({
+    data: [
+      { ownerId: v.ownerId, title: "Submit weekly timesheet on QuickBooks", category: "Timesheet", due: friday, repeat: "weekly" },
+      ...(projects.length ? projects : ["my project"]).map((p) => ({ ownerId: v.ownerId, title: `Send invoice: ${p}`, category: "Invoice", due: invoiceDue, repeat: "monthly" })),
+    ],
+  });
   refresh();
+  return ok("Reminders added");
 }
 
 /* ---------- Job applications ---------- */
-export async function addApplication(f: FormData) {
-  await guard();
-  const company = str(f, "company");
-  const role = str(f, "role");
-  if (!company || !role) return;
-  const link = str(f, "link");
-  await db.jobApplication.create({
-    data: {
-      company, role,
-      appliedOn: str(f, "appliedOn") || todayStr(),
-      source: str(f, "source") || "LinkedIn",
-      status: str(f, "status") || "Applied",
-      prEligible: f.get("prEligible") === "on",
-      noc: opt(f, "noc"),
-      link: link.startsWith("https://") ? link : null,
-      notes: opt(f, "notes"),
-      gmailId: opt(f, "gmailId"),
-    },
-  });
+export async function addApplication(_: unknown, f: FormData): Promise<ActionResult> {
+  const v = await requireViewer();
+  const d = parse(V.applicationSchema, f);
+  if (typeof d === "string") return fail(d);
+  await roomFor(v, () => db.jobApplication.count({ where: { ownerId: v.ownerId } }));
+  try {
+    await db.jobApplication.create({ data: { ...d, ownerId: v.ownerId } });
+  } catch {
+    return fail("That application is already logged.");
+  }
   refresh();
+  return ok(`Logged ${d.role} at ${d.company}`);
 }
 
-export async function setAppStatus(id: string, status: string) {
-  await guard();
-  await db.jobApplication.update({ where: { id }, data: { status } });
+export async function setAppStatus(id: string, status: string): Promise<ActionResult> {
+  const v = await requireViewer();
+  const d = V.statusSchema.safeParse({ id, status });
+  if (!d.success) return fail("Unknown status");
+  await db.jobApplication.updateMany({ where: { id, ownerId: v.ownerId }, data: { status: d.data.status } });
   refresh();
+  return ok(`Marked ${status}`);
 }
 
-export async function deleteApplication(f: FormData) {
-  await guard();
-  await db.jobApplication.delete({ where: { id: str(f, "id") } });
+export async function deleteApplication(id: string): Promise<ActionResult> {
+  const v = await requireViewer();
+  await db.jobApplication.deleteMany({ where: { id, ownerId: v.ownerId } });
   refresh();
+  return ok("Deleted");
 }
 
-export async function dismissGmailSuggestion(f: FormData) {
-  await guard();
-  const id = str(f, "gmailId");
-  const cur = await db.setting.findUnique({ where: { key: "dismissedGmail" } });
+export async function dismissGmailSuggestion(gmailId: string): Promise<ActionResult> {
+  const v = await requireViewer();
+  const cur = await db.setting.findUnique({ where: { ownerId_key: { ownerId: v.ownerId, key: "dismissedGmail" } } });
   const list = new Set((cur?.value ?? "").split(",").filter(Boolean));
-  list.add(id);
-  await setSetting("dismissedGmail", [...list].slice(-300).join(","));
+  list.add(gmailId.slice(0, 64));
+  await setSetting(v.ownerId, "dismissedGmail", [...list].slice(-300).join(","));
   refresh();
+  return ok("Hidden");
 }
 
-export async function setWeeklyGoal(f: FormData) {
-  await guard();
-  const n = Math.max(1, Math.min(200, Number(str(f, "goal")) || 10));
-  await setSetting("weeklyGoal", String(n));
+export async function setWeeklyGoal(_: unknown, f: FormData): Promise<ActionResult> {
+  const v = await requireViewer();
+  const d = parse(V.goalSchema, f);
+  if (typeof d === "string") return fail(d);
+  await setSetting(v.ownerId, "weeklyGoal", String(d.goal));
   refresh();
+  return ok(`Weekly goal set to ${d.goal}`);
 }
 
 /* ---------- PR ---------- */
-export async function addRole(f: FormData) {
-  await guard();
-  const title = str(f, "title");
-  if (!title) return;
-  await db.prRole.create({ data: { title, noc: opt(f, "noc"), teer: opt(f, "teer"), notes: opt(f, "notes") } });
+export async function addRole(_: unknown, f: FormData): Promise<ActionResult> {
+  const v = await requireViewer();
+  const d = parse(V.roleSchema, f);
+  if (typeof d === "string") return fail(d);
+  await roomFor(v, () => db.prRole.count({ where: { ownerId: v.ownerId } }));
+  await db.prRole.create({ data: { ...d, ownerId: v.ownerId } });
   refresh();
+  return ok("Role added");
 }
-export async function deleteRole(f: FormData) {
-  await guard();
-  await db.prRole.delete({ where: { id: str(f, "id") } });
+
+export async function deleteRole(id: string): Promise<ActionResult> {
+  const v = await requireViewer();
+  await db.prRole.deleteMany({ where: { id, ownerId: v.ownerId } });
   refresh();
+  return ok("Removed");
 }
-export async function addPathway(f: FormData) {
-  await guard();
-  const name = str(f, "name");
-  if (!name) return;
-  await db.prPathway.create({ data: { name, summary: opt(f, "summary"), steps: opt(f, "steps"), link: opt(f, "link"), status: str(f, "status") || "Researching" } });
+
+export async function addPathway(_: unknown, f: FormData): Promise<ActionResult> {
+  const v = await requireViewer();
+  const d = parse(V.pathwaySchema, f);
+  if (typeof d === "string") return fail(d);
+  await roomFor(v, () => db.prPathway.count({ where: { ownerId: v.ownerId } }));
+  await db.prPathway.create({ data: { ...d, ownerId: v.ownerId } });
   refresh();
+  return ok("Pathway added");
 }
-export async function updatePathway(f: FormData) {
-  await guard();
-  await db.prPathway.update({ where: { id: str(f, "id") }, data: { status: str(f, "status"), summary: opt(f, "summary"), steps: opt(f, "steps") } });
+
+export async function updatePathway(_: unknown, f: FormData): Promise<ActionResult> {
+  const v = await requireViewer();
+  const d = parse(V.pathwaySchema.pick({ status: true, summary: true, steps: true }).extend(V.id.shape), f);
+  if (typeof d === "string") return fail(d);
+  const { id, ...data } = d;
+  await db.prPathway.updateMany({ where: { id, ownerId: v.ownerId }, data });
   refresh();
+  return ok("Saved");
 }
-export async function toggleStep(f: FormData) {
-  await guard();
-  const p = await db.prPathway.findUnique({ where: { id: str(f, "id") } });
-  if (!p) return;
-  const i = Number(str(f, "i"));
+
+export async function toggleStep(id: string, index: number): Promise<ActionResult> {
+  const v = await requireViewer();
+  const p = await db.prPathway.findFirst({ where: { id, ownerId: v.ownerId } });
+  if (!p) return fail("Pathway not found");
   const lines = (p.steps ?? "").split("\n");
-  if (lines[i] !== undefined) {
-    lines[i] = lines[i].startsWith("[x] ") ? lines[i].slice(4) : `[x] ${lines[i]}`;
-    await db.prPathway.update({ where: { id: p.id }, data: { steps: lines.join("\n") } });
-  }
+  if (lines[index] === undefined) return fail("Step not found");
+  lines[index] = lines[index].startsWith("[x] ") ? lines[index].slice(4) : `[x] ${lines[index]}`;
+  await db.prPathway.update({ where: { id }, data: { steps: lines.join("\n") } });
   refresh();
-}
-export async function deletePathway(f: FormData) {
-  await guard();
-  await db.prPathway.delete({ where: { id: str(f, "id") } });
-  refresh();
-}
-export async function addStarterPathways() {
-  await guard();
-  const existing = new Set((await db.prPathway.findMany()).map((p) => p.name));
-  for (const p of STARTER_PATHWAYS) {
-    if (existing.has(p.name)) continue;
-    await db.prPathway.create({ data: { name: p.name, summary: p.summary, steps: p.steps.join("\n"), link: p.link } });
-  }
-  refresh();
-}
-export async function deleteNote(f: FormData) {
-  await guard();
-  await db.prNote.delete({ where: { id: str(f, "id") } });
-  refresh();
+  return ok("Updated");
 }
 
-type Export = {
-  roles?: { title?: string; noc?: string; teer?: string | number; notes?: string }[];
-  pathways?: { name?: string; status?: string; summary?: string; steps?: string[] | string; link?: string }[];
-  keyDates?: { label?: string; date?: string }[];
-  notes?: { title?: string; body?: string }[];
-};
+export async function deletePathway(id: string): Promise<ActionResult> {
+  const v = await requireViewer();
+  await db.prPathway.deleteMany({ where: { id, ownerId: v.ownerId } });
+  refresh();
+  return ok("Deleted");
+}
 
-function parseJson(text: string): Export | null {
-  const cleaned = text.replace(/^```(?:json)?/i, "").replace(/```\s*$/, "").trim();
+export async function addStarterPathways(): Promise<ActionResult> {
+  const v = await requireViewer();
+  const existing = new Set((await db.prPathway.findMany({ where: { ownerId: v.ownerId } })).map((p) => p.name));
+  const fresh = STARTER_PATHWAYS.filter((p) => !existing.has(p.name));
+  await db.prPathway.createMany({
+    data: fresh.map((p) => ({ ownerId: v.ownerId, name: p.name, summary: p.summary, steps: p.steps.join("\n"), link: p.link })),
+  });
+  refresh();
+  return ok(`Added ${fresh.length} pathways`);
+}
+
+export async function deleteNote(id: string): Promise<ActionResult> {
+  const v = await requireViewer();
+  await db.prNote.deleteMany({ where: { id, ownerId: v.ownerId } });
+  refresh();
+  return ok("Deleted");
+}
+
+function parseJson(text: string): unknown {
+  const cleaned = text.replace(/^\s*```(?:json)?/i, "").replace(/```\s*$/, "").trim();
   try {
-    const v = JSON.parse(cleaned);
-    return v && typeof v === "object" ? v : null;
+    return JSON.parse(cleaned);
   } catch {
     return null;
   }
 }
 
-export async function importPr(_: unknown, f: FormData): Promise<string> {
-  await guard();
-  const text = str(f, "text");
-  if (!text) return "Paste something first.";
-  let data = parseJson(text);
-  if (!data && groqEnabled()) {
+export async function importPr(_: unknown, f: FormData): Promise<ActionResult> {
+  const v = await requireViewer();
+  const text = String(f.get("text") ?? "").trim().slice(0, 50_000);
+  if (!text) return fail("Paste something first.");
+  let raw = parseJson(text);
+  if (!raw && groqEnabled() && !v.demo) {
     try {
-      const out = await groqChat(
-        "Convert the user's notes about Canadian permanent residence into JSON with keys roles[{title,noc,teer,notes}], pathways[{name,status,summary,steps[],link}], keyDates[{label,date YYYY-MM-DD}], notes[{title,body}]. Only include facts present in the notes. Return JSON only.",
-        text, true
+      raw = parseJson(
+        await groqChat(
+          "Convert the user's notes about Canadian permanent residence into JSON with keys roles[{title,noc,teer,notes}], pathways[{name,status,summary,steps[],link}], keyDates[{label,date YYYY-MM-DD}], notes[{title,body}]. Only include facts present in the notes. Return JSON only.",
+          text,
+          true
+        )
       );
-      data = parseJson(out);
     } catch {
-      data = null;
+      raw = null;
     }
   }
-  if (!data) {
-    await db.prNote.create({ data: { title: `Imported notes, ${todayStr()}`, body: text } });
+  const parsed = raw ? V.prExportSchema.safeParse(raw) : null;
+  if (!parsed?.success) {
+    await db.prNote.create({ data: { ownerId: v.ownerId, title: `Imported notes, ${todayStr()}`, body: text } });
     refresh();
-    return "Saved as a note (it wasn't in the JSON format).";
+    return ok("Saved as a note (it wasn't in the JSON format).");
   }
-  let n = 0;
-  for (const r of data.roles ?? []) if (r.title) { await db.prRole.create({ data: { title: r.title, noc: r.noc || null, teer: r.teer != null ? String(r.teer) : null, notes: r.notes || null } }); n++; }
-  for (const p of data.pathways ?? []) if (p.name) {
-    const steps = Array.isArray(p.steps) ? p.steps.join("\n") : p.steps || null;
-    const link = p.link?.startsWith("https://") ? p.link : null;
-    await db.prPathway.create({ data: { name: p.name, status: p.status || "Researching", summary: p.summary || null, steps, link } }); n++;
-  }
-  for (const k of data.keyDates ?? []) if (k.label && /^\d{4}-\d{2}-\d{2}$/.test(k.date ?? "")) { await db.keyDate.create({ data: { label: k.label, date: k.date! } }); n++; }
-  for (const x of data.notes ?? []) if (x.body) { await db.prNote.create({ data: { title: x.title || "Note", body: x.body } }); n++; }
+  const d = parsed.data;
+  const ownerId = v.ownerId;
+  await db.$transaction([
+    db.prRole.createMany({ data: d.roles.map((r) => ({ ownerId, title: r.title, noc: r.noc || null, teer: r.teer || null, notes: r.notes || null })) }),
+    db.prPathway.createMany({
+      data: d.pathways.map((p) => ({
+        ownerId, name: p.name,
+        status: (V.PATH_STATUS as readonly string[]).includes(p.status ?? "") ? p.status! : "Researching",
+        summary: p.summary || null,
+        steps: Array.isArray(p.steps) ? p.steps.join("\n") : p.steps || null,
+        link: p.link?.startsWith("https://") ? p.link : null,
+      })),
+    }),
+    db.keyDate.createMany({ data: d.keyDates.map((k) => ({ ownerId, label: k.label, date: k.date })) }),
+    db.prNote.createMany({ data: d.notes.map((x) => ({ ownerId, title: x.title || "Note", body: x.body })) }),
+  ]);
+  const n = d.roles.length + d.pathways.length + d.keyDates.length + d.notes.length;
   refresh();
-  return `Imported ${n} item${n === 1 ? "" : "s"}.`;
+  return ok(`Imported ${n} item${n === 1 ? "" : "s"}.`);
 }
 
 /* ---------- Tracking ---------- */
-export async function addKeyDate(f: FormData) {
-  await guard();
-  const label = str(f, "label");
-  const date = str(f, "date");
-  if (!label || !date) return;
-  await db.keyDate.create({ data: { label, date, notes: opt(f, "notes") } });
+export async function addKeyDate(_: unknown, f: FormData): Promise<ActionResult> {
+  const v = await requireViewer();
+  const d = parse(V.keyDateSchema, f);
+  if (typeof d === "string") return fail(d);
+  await roomFor(v, () => db.keyDate.count({ where: { ownerId: v.ownerId } }));
+  await db.keyDate.create({ data: { ...d, ownerId: v.ownerId } });
   refresh();
+  return ok("Date added");
 }
-export async function deleteKeyDate(f: FormData) {
-  await guard();
-  await db.keyDate.delete({ where: { id: str(f, "id") } });
+
+export async function deleteKeyDate(id: string): Promise<ActionResult> {
+  const v = await requireViewer();
+  await db.keyDate.deleteMany({ where: { id, ownerId: v.ownerId } });
   refresh();
+  return ok("Deleted");
 }
-export async function addWork(f: FormData) {
-  await guard();
-  const employer = str(f, "employer");
-  const start = str(f, "start");
-  if (!employer || !start) return;
-  await db.workPeriod.create({
-    data: {
-      employer, role: str(f, "role"), teer: str(f, "teer") || "1", start, end: opt(f, "end"),
-      hoursPerWeek: Number(str(f, "hoursPerWeek")) || 40,
-      selfEmployed: f.get("selfEmployed") === "on", student: f.get("student") === "on",
-    },
-  });
+
+export async function addWork(_: unknown, f: FormData): Promise<ActionResult> {
+  const v = await requireViewer();
+  const d = parse(V.workSchema, f);
+  if (typeof d === "string") return fail(d);
+  if (d.end && d.end < d.start) return fail("End date is before the start date.");
+  await roomFor(v, () => db.workPeriod.count({ where: { ownerId: v.ownerId } }));
+  await db.workPeriod.create({ data: { ...d, ownerId: v.ownerId } });
   refresh();
+  return ok("Work period added");
 }
-export async function deleteWork(f: FormData) {
-  await guard();
-  await db.workPeriod.delete({ where: { id: str(f, "id") } });
+
+export async function deleteWork(id: string): Promise<ActionResult> {
+  const v = await requireViewer();
+  await db.workPeriod.deleteMany({ where: { id, ownerId: v.ownerId } });
   refresh();
+  return ok("Deleted");
 }
 
 /* ---------- Brief summary (Groq) ---------- */
-export async function writeSummary(f: FormData) {
-  await guard();
-  if (!groqEnabled()) return;
-  const period = str(f, "period");
-  const payload = str(f, "payload");
+export async function writeSummary(_: unknown, f: FormData): Promise<ActionResult> {
+  const v = await requireViewer();
+  const period = z.enum(["morning", "afternoon", "evening"]).catch(currentPeriod()).parse(f.get("period"));
+  const key = `summary:${todayStr()}:${period}`;
+  if (v.demo) return fail("The demo builds its brief from a template.");
+  if (!groqEnabled()) return fail("Add GROQ_API_KEY to turn on AI briefs.");
+  const payload = String(f.get("payload") ?? "").slice(0, 12_000);
   try {
     const text = await groqChat(
       `You write a short ${period} brief for one person's personal dashboard. Be warm but brief: at most 120 words. Start with the single most important thing. Then use "- " bullets for: what needs a reply, what's on the calendar (call out interviews), what's due (invoices, timesheets), and job-search progress. ${
@@ -286,9 +322,10 @@ export async function writeSummary(f: FormData) {
       } Use only the facts given. Plain text, no markdown headings.`,
       payload
     );
-    await setSetting(`summary:${todayStr()}:${period}`, text.trim());
+    await setSetting(v.ownerId, key, text.trim());
+    refresh();
+    return ok("Brief written");
   } catch (e) {
-    await setSetting(`summary:${todayStr()}:${period}`, `Couldn't write the summary: ${(e as Error).message}`);
+    return fail(`Couldn't write the brief: ${(e as Error).message}`);
   }
-  refresh();
 }

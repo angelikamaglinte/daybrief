@@ -1,158 +1,181 @@
-import { auth } from "@/auth";
-import { db, getSetting } from "@/lib/db";
+import type { Metadata } from "next";
+import { redirect } from "next/navigation";
+import { Mail, Trash2 } from "lucide-react";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Badge } from "@/components/ui/badge";
+import { Progress } from "@/components/ui/progress";
+import { Button } from "@/components/ui/button";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { ActionForm, SubmitButton } from "@/components/action-form";
+import { ActionButton } from "@/components/action-button";
+import { CheckField, Choice, TextInput } from "@/components/form-controls";
+import { Field } from "@/components/field";
+import { Empty, ErrorNote, PageShell } from "@/components/page-shell";
+import { ColumnChart, RowChart } from "@/components/charts";
+import { StatusSelect } from "@/components/jobs/status-select";
 import { addApplication, deleteApplication, dismissGmailSuggestion, setWeeklyGoal } from "@/lib/actions";
-import { APPLICATION_QUERY, gmailSearch, guessApplication } from "@/lib/google";
+import { getSetting } from "@/lib/db";
+import { getApplicationMails } from "@/lib/google";
+import { guessApplication } from "@/lib/google-parse";
+import { getApplications, getWeeklyGoal } from "@/lib/queries";
 import { jobStats, SOURCES, STATUSES } from "@/lib/stats";
 import { fmtDate, relDay, todayStr } from "@/lib/time";
-import StatusSelect from "@/components/StatusSelect";
+import { getViewer } from "@/lib/viewer";
 
+export const metadata: Metadata = { title: "Jobs" };
 export const dynamic = "force-dynamic";
 
-export default async function Jobs({ searchParams }: { searchParams: Promise<{ q?: string; status?: string }> }) {
-  const { q = "", status = "" } = await searchParams;
-  const session = await auth();
+export default async function Jobs({ searchParams }: { searchParams: Promise<{ q?: string; status?: string; all?: string }> }) {
+  const viewer = await getViewer();
+  if (!viewer) redirect("/signin");
+  const { q = "", status = "any", all } = await searchParams;
+  const PAGE = 15;
   const today = todayStr();
-  const [apps, goalStr, dismissed, gm] = await Promise.all([
-    db.jobApplication.findMany({ orderBy: [{ appliedOn: "desc" }, { createdAt: "desc" }] }),
-    getSetting("weeklyGoal", "10"),
-    getSetting("dismissedGmail", ""),
-    gmailSearch(session?.accessToken, APPLICATION_QUERY, 15),
+  const [apps, goal, dismissed, gm] = await Promise.all([
+    getApplications(viewer.ownerId),
+    getWeeklyGoal(viewer.ownerId),
+    getSetting(viewer.ownerId, "dismissedGmail", ""),
+    getApplicationMails(),
   ]);
-  const goal = Number(goalStr) || 10;
   const s = jobStats(apps, today);
   const logged = new Set(apps.map((a) => a.gmailId).filter(Boolean));
-  const skip = new Set(dismissed.split(","));
-  const suggestions = gm.ok ? gm.data.filter((m) => !logged.has(m.id) && !skip.has(m.id)) : [];
-  const needle = q.toLowerCase();
-  const rows = apps.filter((a) => (!status || a.status === status) && (!needle || `${a.company} ${a.role} ${a.notes ?? ""}`.toLowerCase().includes(needle)));
-  const maxWeek = Math.max(1, ...s.weeks.map((w) => w.count));
-  const maxDay = Math.max(1, ...s.week.map((d) => d.count));
-  const maxStatus = Math.max(1, ...s.byStatus.map((x) => x.count));
+  const hidden = new Set(dismissed.split(","));
+  const suggestions = gm.ok ? gm.data.filter((m) => !logged.has(m.id) && !hidden.has(m.id)) : [];
+  const needle = q.toLowerCase().trim();
+  const rows = apps.filter((a) => (status === "any" || a.status === status) && (!needle || `${a.company} ${a.role} ${a.notes ?? ""}`.toLowerCase().includes(needle)));
 
   return (
-    <main className="wrap">
-      <div className="pagehead">
-        <h1>{s.thisWeek >= goal ? "Weekly goal reached" : `${s.thisWeek} of ${goal} applications this week`}</h1>
-        <p className="muted">{s.today} today · {s.last30} in the last 30 days · {s.total} total</p>
-      </div>
+    <PageShell
+      title={s.thisWeek >= goal ? "Weekly goal reached" : `${s.thisWeek} of ${goal} applications this week`}
+      description={`${s.today} today · ${s.last30} in the last 30 days · ${s.total} in total · ${s.responseRate}% got a response`}
+    >
+      <div className="grid items-start gap-4 lg:grid-cols-3">
+        <Card className="lg:col-span-2">
+          <CardHeader><CardTitle className="text-lg">Log an application</CardTitle></CardHeader>
+          <CardContent>
+            <ActionForm action={addApplication} className="grid gap-3 sm:grid-cols-2">
+              <Field label="Company" htmlFor="a-company"><TextInput id="a-company" name="company" required autoComplete="organization" /></Field>
+              <Field label="Role" htmlFor="a-role"><TextInput id="a-role" name="role" required /></Field>
+              <Field label="Applied on" htmlFor="a-date"><TextInput id="a-date" type="date" name="appliedOn" defaultValue={today} required /></Field>
+              <Field label="Source" htmlFor="a-source"><Choice id="a-source" name="source" options={SOURCES} /></Field>
+              <Field label="NOC code (optional)" htmlFor="a-noc"><TextInput id="a-noc" name="noc" inputMode="numeric" pattern="\d{5}" placeholder="21232" /></Field>
+              <Field label="Job link (optional)" htmlFor="a-link"><TextInput id="a-link" name="link" type="url" placeholder="https://" /></Field>
+              <input type="hidden" name="status" value="Applied" />
+              <CheckField id="a-pr" name="prEligible" label="Counts toward PR (TEER 0–3)" />
+              <SubmitButton>Log application</SubmitButton>
+            </ActionForm>
+          </CardContent>
+        </Card>
 
-      <div className="grid">
-        <section className="card span2">
-          <header><h2>Log an application</h2></header>
-          <form action={addApplication} className="row">
-            <label className="f-grow">Company<input name="company" required /></label>
-            <label className="f-grow">Role<input name="role" required /></label>
-            <label className="f-sm">Applied on<input type="date" name="appliedOn" defaultValue={today} /></label>
-            <label className="f-sm">Source<select name="source">{SOURCES.map((x) => <option key={x}>{x}</option>)}</select></label>
-            <label className="f-sm">NOC code<input name="noc" inputMode="numeric" placeholder="e.g. 21232" /></label>
-            <label className="f-grow">Job link<input name="link" type="url" placeholder="https://" /></label>
-            <label className="check"><input type="checkbox" name="prEligible" /> Counts toward PR (TEER 0–3)</label>
-            <button className="btn">Log it</button>
-          </form>
-        </section>
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-lg">This week</CardTitle>
+            <CardDescription>{Math.max(0, goal - s.thisWeek)} to go</CardDescription>
+          </CardHeader>
+          <CardContent className="grid gap-4">
+            <Progress value={Math.min(100, (s.thisWeek / goal) * 100)} aria-label={`${s.thisWeek} of ${goal} this week`} />
+            <ColumnChart label="Applications per day this week" data={s.week.map((d) => ({ label: fmtDate(d.day, { weekday: "short" }), count: d.count }))} highlight={s.week.findIndex((d) => d.day === today)} />
+            <ActionForm action={setWeeklyGoal} reset={false} className="flex items-end gap-2">
+              <Field label="Weekly goal" htmlFor="goal" className="w-28"><TextInput id="goal" type="number" name="goal" min={1} max={200} defaultValue={goal} /></Field>
+              <SubmitButton variant="outline">Set goal</SubmitButton>
+            </ActionForm>
+          </CardContent>
+        </Card>
 
-        <section className="card tint">
-          <header><h2>This week</h2>
-            <form action={setWeeklyGoal} className="row" style={{ gap: 6 }}>
-              <label style={{ width: 90 }}>Weekly goal<input type="number" name="goal" min={1} max={200} defaultValue={goal} /></label>
-              <button className="btn ghost sm">Set</button>
-            </form>
-          </header>
-          <div className="meter"><i style={{ width: `${Math.min(100, (s.thisWeek / goal) * 100)}%` }} /></div>
-          <div className="bars">
-            {s.week.map((d) => (
-              <div key={d.day} className={d.day === today ? "cur" : ""}>
-                <b>{d.count || ""}</b><i style={{ height: `${(d.count / maxDay) * 80}%` }} />{fmtDate(d.day, { weekday: "short" })}
-              </div>
-            ))}
-          </div>
-        </section>
-
+        {!gm.ok && <div className="lg:col-span-3"><ErrorNote>Gmail: {gm.error}</ErrorNote></div>}
         {suggestions.length > 0 && (
-          <section className="card span3">
-            <header><h2>Spotted in Gmail</h2><span className="muted small">Application confirmations from the last 14 days that aren’t logged yet</span></header>
-            <ul className="list">
-              {suggestions.slice(0, 8).map((m) => {
-                const g = guessApplication(m);
-                return (
-                  <li key={m.id} style={{ flexDirection: "column", alignItems: "stretch" }}>
-                    <span className="muted small">{m.fromName} · {relDay(todayStr(new Date(m.date)), today)} · <a href={m.link} target="_blank" rel="noreferrer">{m.subject}</a></span>
-                    <div className="row" style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "end" }}>
-                      <form action={addApplication} className="row" style={{ flex: 1 }}>
-                        <input type="hidden" name="gmailId" value={m.id} />
-                        <input type="hidden" name="appliedOn" value={todayStr(new Date(m.date))} />
-                        <label className="f-grow">Company<input name="company" defaultValue={g.company} required /></label>
-                        <label className="f-grow">Role<input name="role" defaultValue={g.role} required /></label>
-                        <label className="check"><input type="checkbox" name="prEligible" /> PR-eligible</label>
-                        <button className="btn sm">Log</button>
-                      </form>
-                      <form action={dismissGmailSuggestion}><input type="hidden" name="gmailId" value={m.id} /><button className="btn ghost sm">Not an application</button></form>
-                    </div>
-                  </li>
-                );
-              })}
-            </ul>
-          </section>
+          <Card className="border-primary/20 bg-accent/60 lg:col-span-3">
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2 text-lg"><Mail className="size-5 text-primary" aria-hidden />Spotted in Gmail</CardTitle>
+              <CardDescription>Application confirmations from the last 14 days that aren’t logged yet. Check the details, then log them.</CardDescription>
+            </CardHeader>
+            <CardContent>
+              <ul className="divide-y divide-primary/10">
+                {suggestions.slice(0, 6).map((m) => {
+                  const g = guessApplication(m);
+                  return (
+                    <li key={m.id} className="grid gap-2 py-3 first:pt-0">
+                      <p className="text-sm text-muted-foreground">
+                        {m.fromName} · {relDay(todayStr(new Date(m.date)), today)} · <a href={m.link} target="_blank" rel="noreferrer" className="text-primary hover:underline">{m.subject}</a>
+                      </p>
+                      <div className="flex flex-wrap items-end gap-2">
+                        <ActionForm action={addApplication} className="grid flex-1 gap-2 sm:grid-cols-[1fr_1fr_auto_auto] sm:items-end">
+                          <input type="hidden" name="gmailId" value={m.id} />
+                          <input type="hidden" name="appliedOn" value={todayStr(new Date(m.date))} />
+                          <input type="hidden" name="status" value="Applied" />
+                          <input type="hidden" name="source" value="Company site" />
+                          <Field label="Company" htmlFor={`g-c-${m.id}`}><TextInput id={`g-c-${m.id}`} name="company" defaultValue={g.company} required className="bg-background" /></Field>
+                          <Field label="Role" htmlFor={`g-r-${m.id}`}><TextInput id={`g-r-${m.id}`} name="role" defaultValue={g.role} required className="bg-background" /></Field>
+                          <CheckField id={`g-p-${m.id}`} name="prEligible" label="PR-eligible" />
+                          <SubmitButton>Log</SubmitButton>
+                        </ActionForm>
+                        <ActionButton action={dismissGmailSuggestion.bind(null, m.id)} variant="ghost" size="lg">Not an application</ActionButton>
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+            </CardContent>
+          </Card>
         )}
-        {!gm.ok && <p className="err span3">Gmail: {gm.error}</p>}
 
-        <section className="card">
-          <header><h2>Last 8 weeks</h2></header>
-          <div className="bars">
-            {s.weeks.map((w, i) => (
-              <div key={w.start} className={i === 7 ? "cur" : ""}>
-                <b>{w.count || ""}</b><i style={{ height: `${(w.count / maxWeek) * 80}%` }} />{fmtDate(w.start, { month: "numeric", day: "numeric" })}
-              </div>
-            ))}
-          </div>
-        </section>
+        <Card>
+          <CardHeader><CardTitle className="text-lg">Last 8 weeks</CardTitle></CardHeader>
+          <CardContent><ColumnChart label="Applications per week" data={s.weeks.map((w) => ({ label: fmtDate(w.start, { month: "numeric", day: "numeric" }), count: w.count }))} highlight={7} /></CardContent>
+        </Card>
+        <Card>
+          <CardHeader><CardTitle className="text-lg">Where they stand</CardTitle><CardDescription>{s.responseRate}% got a response</CardDescription></CardHeader>
+          <CardContent><RowChart label="Applications by status" data={s.byStatus} /></CardContent>
+        </Card>
+        <Card>
+          <CardHeader><CardTitle className="text-lg">Sources</CardTitle><CardDescription>{s.prShare}% count toward PR</CardDescription></CardHeader>
+          <CardContent>{s.bySource.length ? <RowChart label="Applications by source" data={s.bySource} /> : <Empty>Log applications to see where they come from.</Empty>}</CardContent>
+        </Card>
 
-        <section className="card">
-          <header><h2>Where they stand</h2><span className="muted small">{s.responseRate}% got a response</span></header>
-          {s.byStatus.map((x) => (
-            <div className="hbar" key={x.label}><span>{x.label}</span><span className="track"><i style={{ width: `${(x.count / maxStatus) * 100}%` }} /></span><b>{x.count}</b></div>
-          ))}
-        </section>
-
-        <section className="card">
-          <header><h2>Sources</h2><span className="muted small">{s.prShare}% PR-eligible</span></header>
-          {!s.bySource.length && <p className="empty">Log applications to see where they come from.</p>}
-          {s.bySource.map((x) => (
-            <div className="hbar" key={x.label}><span>{x.label}</span><span className="track"><i style={{ width: `${(x.count / Math.max(1, s.bySource[0].count)) * 100}%` }} /></span><b>{x.count}</b></div>
-          ))}
-        </section>
-
-        <section className="card span3">
-          <header>
-            <h2>All applications</h2>
-            <form className="row" style={{ gap: 6 }}>
-              <label className="f-grow" style={{ minWidth: 180 }}>Search<input name="q" defaultValue={q} placeholder="Company or role" /></label>
-              <label className="f-sm">Status<select name="status" defaultValue={status}><option value="">Any</option>{STATUSES.map((x) => <option key={x}>{x}</option>)}</select></label>
-              <button className="btn ghost sm">Filter</button>
+        <Card className="lg:col-span-3">
+          <CardHeader>
+            <CardTitle className="text-lg">All applications</CardTitle>
+            <CardDescription>{rows.length} application{rows.length === 1 ? "" : "s"}</CardDescription>
+          </CardHeader>
+          <CardContent className="grid gap-4">
+            <form className="flex flex-wrap items-end gap-2" role="search" aria-label="Filter applications">
+              <Field label="Search" htmlFor="f-q" className="min-w-48 flex-1 sm:flex-none"><TextInput id="f-q" name="q" defaultValue={q} placeholder="Company or role" className="sm:w-56" /></Field>
+              <Field label="Status" htmlFor="f-status"><Choice id="f-status" name="status" options={[["any", "Any status"], ...STATUSES.map((x) => [x, x] as const)]} defaultValue={status} className="w-40" /></Field>
+              <Button type="submit" variant="outline" size="lg" className="h-11">Filter</Button>
             </form>
-          </header>
-          {!rows.length ? <p className="empty">{apps.length ? "No matches." : "No applications logged yet."}</p> : (
-            <div className="scroll">
-              <table className="stack">
-                <thead><tr><th>Applied</th><th>Role</th><th>Company</th><th>Source</th><th>PR</th><th>Status</th><th></th></tr></thead>
-                <tbody>
-                  {rows.map((a) => (
-                    <tr key={a.id}>
-                      <td style={{ whiteSpace: "nowrap" }}>{fmtDate(a.appliedOn, { month: "short", day: "numeric" })}</td>
-                      <td>{a.link ? <a href={a.link} target="_blank" rel="noreferrer">{a.role}</a> : a.role}{a.noc && <span className="muted small"> · NOC {a.noc}</span>}</td>
-                      <td>{a.company}</td>
-                      <td>{a.source}</td>
-                      <td>{a.prEligible ? <span className="tag">PR</span> : ""}</td>
-                      <td><StatusSelect id={a.id} value={a.status} /></td>
-                      <td><form action={deleteApplication}><input type="hidden" name="id" value={a.id} /><button className="icon" aria-label={`Delete ${a.role} at ${a.company}`}>✕</button></form></td>
-                    </tr>
+            {!rows.length ? <Empty>{apps.length ? "No matches." : "No applications logged yet."}</Empty> : (
+              <Table>
+                <TableHeader>
+                  <TableRow><TableHead>Applied</TableHead><TableHead>Role</TableHead><TableHead>Company</TableHead><TableHead>Source</TableHead><TableHead>Status</TableHead><TableHead><span className="sr-only">Actions</span></TableHead></TableRow>
+                </TableHeader>
+                <TableBody>
+                  {(all ? rows : rows.slice(0, PAGE)).map((a) => (
+                    <TableRow key={a.id}>
+                      <TableCell className="whitespace-nowrap tabular-nums">{fmtDate(a.appliedOn, { month: "short", day: "numeric" })}</TableCell>
+                      <TableCell className="min-w-44">
+                        {a.link ? <a href={a.link} target="_blank" rel="noreferrer" className="font-medium hover:underline">{a.role}</a> : <span className="font-medium">{a.role}</span>}
+                        {a.prEligible && <Badge variant="secondary" className="ml-2">PR</Badge>}
+                        {a.noc && <span className="block text-xs text-muted-foreground">NOC {a.noc}</span>}
+                      </TableCell>
+                      <TableCell>{a.company}</TableCell>
+                      <TableCell className="whitespace-nowrap">{a.source}</TableCell>
+                      <TableCell><StatusSelect id={a.id} value={a.status} label={`Status for ${a.role} at ${a.company}`} /></TableCell>
+                      <TableCell>
+                        <ActionButton action={deleteApplication.bind(null, a.id)} variant="ghost" size="icon-lg" aria-label={`Delete ${a.role} at ${a.company}`}><Trash2 className="size-4" /></ActionButton>
+                      </TableCell>
+                    </TableRow>
                   ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </section>
+                </TableBody>
+              </Table>
+            )}
+            {!all && rows.length > PAGE && (
+              <Button asChild variant="outline" size="lg" className="h-11 justify-self-center">
+                <a href={`/jobs?${new URLSearchParams({ q, status, all: "1" })}`}>Show all {rows.length}</a>
+              </Button>
+            )}
+          </CardContent>
+        </Card>
       </div>
-    </main>
+    </PageShell>
   );
 }
