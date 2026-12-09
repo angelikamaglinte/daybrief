@@ -8,6 +8,7 @@ import { SummaryCard } from "@/components/today/summary";
 import { DatesOrDoneCard, DueCard, InboxCard, InterviewsCard, JobSearchCard, ScheduleCard, ScheduleSkeleton, SectionSkeleton } from "@/components/today/sections";
 
 export const dynamic = "force-dynamic";
+export const maxDuration = 60; // the Gmail job sync runs from this page too
 
 const GREETING: Record<Period, string> = { morning: "Good morning", afternoon: "Good afternoon", evening: "Good evening" };
 
@@ -44,7 +45,7 @@ export default async function Today({ searchParams }: { searchParams: Promise<{ 
       )}
       <Suspense fallback={<SectionSkeleton title="Needs your reply" />}><InboxCard /></Suspense>
       <Suspense fallback={<SectionSkeleton title="Due" />}><DueCard ownerId={ownerId} period={period} /></Suspense>
-      <Suspense fallback={<SectionSkeleton title="Job search" rows={4} />}><JobSearchCard ownerId={ownerId} /></Suspense>
+      <Suspense fallback={<SectionSkeleton title="Job search" rows={4} />}><JobSearchCard ownerId={ownerId} demo={viewer.demo} /></Suspense>
       <Suspense fallback={<SectionSkeleton title="Interviews" className="lg:col-span-2" />}><InterviewsCard /></Suspense>
       <Suspense fallback={<SectionSkeleton title="Key dates" />}><DatesOrDoneCard ownerId={ownerId} period={period} /></Suspense>
     </main>

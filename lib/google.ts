@@ -2,14 +2,14 @@ import "server-only";
 import { cache } from "react";
 import { getViewer } from "./viewer";
 import { getGoogleAccessToken } from "./google-token";
-import { demoEvents, demoMails, demoApplicationMails } from "./demo";
+import { demoEvents, demoMails } from "./demo";
 import { TZ, addDays, startOfDay, todayStr } from "./time";
 import { parseCalendarItems, parseGmailMessage, type CalEvent, type Mail } from "./google-parse";
 
 export type { CalEvent, Mail } from "./google-parse";
 export type Result<T> = { ok: true; data: T } | { ok: false; error: string };
 
-async function gfetch(token: string, url: string) {
+export async function gfetch(token: string, url: string) {
   const res = await fetch(url, { headers: { Authorization: `Bearer ${token}` }, cache: "no-store" });
   if (res.status === 401) throw new Error("Google sign-in expired. Sign out and sign in again.");
   if (res.status === 403) throw new Error("Google refused access. Check the API is enabled and the permission was granted.");
@@ -61,18 +61,9 @@ async function gmailSearch(query: string, max: number): Promise<Result<Mail[]>> 
 export const NEEDS_ATTENTION_QUERY =
   "in:inbox is:unread newer_than:3d -category:promotions -category:social -category:updates -category:forums";
 
-// Confirmation emails that usually mean "you applied".
-export const APPLICATION_QUERY =
-  'newer_than:14d -from:jobalert ("thank you for applying" OR "thanks for applying" OR "application received" OR "received your application" OR "your application to" OR "your application for" OR "application has been submitted")';
-
 export const getInbox = cache(async (): Promise<Result<Mail[]>> => {
   const viewer = await getViewer();
   if (viewer?.demo) return { ok: true, data: demoMails() };
   return gmailSearch(NEEDS_ATTENTION_QUERY, 20);
 });
 
-export const getApplicationMails = cache(async (): Promise<Result<Mail[]>> => {
-  const viewer = await getViewer();
-  if (viewer?.demo) return { ok: true, data: demoApplicationMails() };
-  return gmailSearch(APPLICATION_QUERY, 15);
-});

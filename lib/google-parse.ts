@@ -86,28 +86,3 @@ const AUTOMATED = /(no-?reply|do-?not-?reply|notifications?@|mailer|newsletter|a
 export function needsAttention(mails: Mail[]) {
   return mails.filter((m) => !m.bulk && !AUTOMATED.test(m.from));
 }
-
-const ROLE_RE = /(?:application|applying|applied)?\s*(?:for|to)\s+(?:the\s+)?(.+?)(?:\s+(?:position|role|job|opening)\b|\s+at\s+|\s*[-|(.!]|$)/i;
-
-function roleFrom(text: string, company: string) {
-  const colon = text.match(/application\s+(?:received|submitted|confirmation)\s*[:\-–]\s*(.+?)(?:\s+[-–|]\s+|$)/i);
-  if (colon) return colon[1].trim();
-  const m = text.match(ROLE_RE);
-  if (!m) return "";
-  const role = m[1].replace(/^applying\s+(?:to|for)\s+/i, "").trim();
-  if (!role || /^(applying|apply|us|our team|join)/i.test(role)) return "";
-  if (role.toLowerCase() === company.toLowerCase()) return "";
-  return role;
-}
-
-/** Best guess of company and role from an application-confirmation email (subject first, then snippet). */
-export function guessApplication(m: Pick<Mail, "fromName" | "subject"> & { snippet?: string }) {
-  const company = m.fromName
-    .replace(/\b(careers?|recruiting|talent( acquisition)?|hiring( team)?|jobs?|hr|team|workday|greenhouse|lever)\b/gi, "")
-    .replace(/\bvia\b.*$/i, "")
-    .replace(/[\s|,-]+$/g, "")
-    .replace(/\s{2,}/g, " ")
-    .trim() || m.fromName;
-  const fromSubject = roleFrom(m.subject.replace(/^thank(s| you) for applying (to|for)\s+/i, (x) => (/for\s+$/i.test(x) ? "for " : "")), company);
-  return { company, role: fromSubject || roleFrom(m.snippet ?? "", company) };
-}

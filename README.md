@@ -23,7 +23,7 @@ Every morning I checked Gmail, then Calendar, then a notes file of invoices and 
 | --- | --- |
 | **Today** | The brief for this time of day: schedule with interviews flagged, unread mail from real people (newsletters and no-reply senders filtered out), tasks due, job-search progress, upcoming interviews and key dates. An optional AI summary is written by Groq. |
 | **Tasks** | To-dos with categories. A repeating task, like the weekly QuickBooks timesheet or a monthly invoice, moves to its next date when you tick it. |
-| **Jobs** | Log applications and set a weekly goal. Charts show this week, the last 8 weeks, status and source. It also suggests applications it spots in Gmail confirmation emails. |
+| **Jobs** | Job-search analytics built from Gmail, with no forms. It reads application confirmations from LinkedIn, Indeed, Glassdoor, Greenhouse, Lever, Workday, Ashby, iCIMS, SmartRecruiters and company portals, merges duplicates, and updates each status from replies (rejection, assessment, interview, offer). Shows reply and interview rates, days to first reply, a funnel, results by platform and the last 12 weeks. Emails it can't read clearly are flagged to fix in one step. |
 | **PR** | Target roles (NOC/TEER) and pathway checklists: Canadian Experience Class and the Alberta AAIP streams. Paste in an export from your PR agent to import it. |
 | **Tracking** | Countdowns (PGWP expiry, passport, language test) and a Canadian Experience Class hours calculator. It applies the real rules: 30 h/week cap, 3-year window, no self-employed, student or TEER 4–5 work. |
 
@@ -65,6 +65,8 @@ flowchart LR
   SA -.->|optional| GR[Groq API]
 ```
 
+**Gmail job sync.** `lib/job-mail.ts` classifies an email (confirmation, rejection, interview, assessment, offer or noise) and reads company, role and platform with per-platform patterns; Groq fills in the ones it can't read, when a key is set. `lib/job-sync.ts` runs as a server action in batches of 25 so each request stays short. The first run reads 6 months back; later runs read only new mail. Every email read is recorded so it's never processed twice. Only the extracted fields are stored, never email text. A status you set by hand is never overwritten.
+
 Each card on the Today page is its own Suspense boundary. A slow Gmail call doesn't hold up the tasks or the job stats: each card streams in as soon as its data is ready.
 
 ## Decisions and trade-offs
@@ -89,8 +91,8 @@ Each card on the Today page is its own Suspense boundary. A slow Gmail call does
 
 ## Quality
 
-- **45 unit tests:** date math in a fixed time zone, repeating-task scheduling, CEC hour rules, Gmail parsing and filtering, brief templates, validation and demo data.
-- **11 end-to-end tests** run on the demo against a production build. They cover all three briefs, adding and ticking tasks, logging applications (including one spotted in Gmail), PR import, tracking, sign-out from the demo, and the phone layout.
+- **57 unit and integration tests:** date math in a fixed time zone, repeating-task scheduling, CEC hour rules, Gmail parsing and filtering, job-email classification for each platform, the full Gmail job sync against a fake inbox and a real database, brief templates, validation and demo data.
+- **11 end-to-end tests** run on the demo against a production build. They cover all three briefs, adding and ticking tasks, job analytics, adding an application by hand, fixing one the Gmail reader flagged, PR import, tracking, sign-out from the demo, and the phone layout.
 - **Accessibility:** every page is checked with axe for WCAG 2.2 A/AA in light and dark mode. Other a11y work: a skip link, real headings on every card, labelled controls, 44 px touch targets on phones, and a reduced-motion setting.
 - **CI** runs lint, typecheck, unit tests, build and end-to-end tests against a Postgres service on every push and pull request.
 
@@ -154,4 +156,5 @@ Vercel Analytics and Speed Insights load only on Vercel, so local runs send noth
 - **Calendar write-back:** turn an interview email into a calendar event with one click.
 - **Invoice amounts and totals:** track what's been billed and paid per contractor project.
 - **Job pipeline board:** drag applications between statuses, with time-in-stage analytics.
+- **Background job sync:** a Vercel Cron job that reads Gmail even when the app isn't open (needs the Google app published, so refresh tokens don't expire after 7 days).
 - **Offline-first PWA:** cache the last brief so it opens instantly on the phone.

@@ -1,0 +1,219 @@
+import "server-only";
+import type { JobApplication } from "@prisma/client";
+import { db, getSetting, setSetting } from "./db";
+import { gfetch } from "./google";
+import { getGoogleAccessToken } from "./google-token";
+import { groqChat, groqEnabled } from "./groq";
+import { addDays, todayStr } from "./time";
+import {
+  ATS_DOMAINS, BOARDS, JOB_MAIL_QUERY, classify, companyFromSender, domainOf, nextStatus, parseJobMail, sameCompany,
+  type JobMail, type MailKind,
+} from "./job-mail";
+import { parseFrom } from "./google-parse";
+
+// Reads job emails from Gmail into applications, a batch at a time so each request
+// stays short. The first run looks back 6 months; later runs only read new mail.
+
+const STATE_KEY = "jobSync";
+const BATCH = 25;
+const MIN_GAP_MS = 10 * 60 * 1000; // don't re-list Gmail more often than this unless asked
+const AI_PER_BATCH = 8;
+
+type State = { pending: string[]; total: number; startedAt: number; cursor: number | null; lastAt: number | null };
+export type SyncResult = { ok: true; done: boolean; remaining: number; total: number; added: number; updated: number; lastAt: number | null } | { ok: false; error: string };
+
+async function loadState(ownerId: string): Promise<State> {
+  try {
+    return { pending: [], total: 0, startedAt: 0, cursor: null, lastAt: null, ...JSON.parse(await getSetting(ownerId, STATE_KEY, "{}")) };
+  } catch {
+    return { pending: [], total: 0, startedAt: 0, cursor: null, lastAt: null };
+  }
+}
+
+export async function lastSyncedAt(ownerId: string) {
+  return (await loadState(ownerId)).lastAt;
+}
+
+const gmail = "https://gmail.googleapis.com/gmail/v1/users/me/messages";
+
+async function listIds(token: string, q: string) {
+  const ids: string[] = [];
+  let page: string | undefined;
+  do {
+    const p = new URLSearchParams({ q, maxResults: "500", ...(page ? { pageToken: page } : {}) });
+    const j = await gfetch(token, `${gmail}?${p}`);
+    ids.push(...((j.messages ?? []) as { id: string }[]).map((m) => m.id));
+    page = j.nextPageToken;
+  } while (page && ids.length < 1500);
+  return ids;
+}
+
+type GPart = { mimeType?: string; body?: { data?: string }; parts?: GPart[] };
+type GMsg = { id: string; threadId: string; snippet?: string; internalDate?: string; payload?: GPart & { headers?: { name: string; value: string }[] } };
+
+function bodyText(p: GPart | undefined): string {
+  if (!p) return "";
+  if (p.mimeType === "text/plain" && p.body?.data) return Buffer.from(p.body.data, "base64url").toString("utf8");
+  for (const c of p.parts ?? []) { const t = bodyText(c); if (t) return t; }
+  if (p.mimeType === "text/html" && p.body?.data) {
+    return Buffer.from(p.body.data, "base64url").toString("utf8")
+      .replace(/<(style|script)[\s\S]*?<\/\1>/gi, " ").replace(/<br\s*\/?>|<\/(p|div|tr|li|h\d)>/gi, "\n")
+      .replace(/<[^>]+>/g, " ").replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").replace(/&#39;|&rsquo;/g, "’").replace(/[ \t]+/g, " ");
+  }
+  return "";
+}
+
+function toJobMail(m: GMsg, full = false): JobMail {
+  const h = m.payload?.headers ?? [];
+  const get = (n: string) => h.find((x) => x.name.toLowerCase() === n.toLowerCase())?.value ?? "";
+  const f = parseFrom(get("From"));
+  const text = full ? bodyText(m.payload).replace(/\n{3,}/g, "\n\n").slice(0, 2000) : (m.snippet ?? "").replace(/&#39;/g, "'").replace(/&amp;/g, "&").replace(/&quot;/g, '"');
+  return {
+    id: m.id, threadId: m.threadId, from: f.email.toLowerCase(), fromName: f.name === f.email ? "" : f.name,
+    subject: get("Subject"), text, date: new Date(Number(m.internalDate ?? Date.now())).toISOString(),
+  };
+}
+
+const fetchMsg = (token: string, id: string, full: boolean) =>
+  gfetch(token, `${gmail}/${id}?${full ? "format=full" : "format=metadata&metadataHeaders=From&metadataHeaders=Subject"}`) as Promise<GMsg>;
+
+async function inBatches<T, R>(items: T[], size: number, fn: (t: T) => Promise<R>) {
+  const out: R[] = [];
+  for (let i = 0; i < items.length; i += size) out.push(...(await Promise.all(items.slice(i, i + size).map(fn))));
+  return out;
+}
+
+/** Ask Groq for company and role when the built-in readers couldn't find them. */
+async function aiRead(m: JobMail): Promise<{ isApplication: boolean; company: string; role: string } | null> {
+  try {
+    const raw = await groqChat(
+      "You read job-application emails. Reply with JSON only: {\"isApplication\": boolean, \"company\": string, \"role\": string}. " +
+        "isApplication is true only when the email confirms that the reader submitted a job application. company is the hiring company (never LinkedIn, Indeed or Glassdoor unless they are hiring). role is the job title. Use \"\" when unknown.",
+      `From: ${m.fromName} <${m.from}>\nSubject: ${m.subject}\n\n${m.text.slice(0, 900)}`,
+      true
+    );
+    const j = JSON.parse(raw);
+    return { isApplication: !!j.isApplication, company: String(j.company ?? "").slice(0, 120).trim(), role: String(j.role ?? "").slice(0, 160).trim() };
+  } catch {
+    return null;
+  }
+}
+
+const similarRole = (a: string, b: string) => {
+  const x = a.toLowerCase().trim(), y = b.toLowerCase().trim();
+  return !x || !y || x.startsWith("unknown") || y.startsWith("unknown") || x === y || x.includes(y) || y.includes(x);
+};
+
+const isAts = (from: string) => { const d = domainOf(from); return ATS_DOMAINS.some((a) => d === a || d.endsWith(`.${a}`)); };
+
+/** One step of the sync: list new mail if needed, then read up to BATCH emails. Call again until done. */
+export async function syncStep(ownerId: string, force: boolean): Promise<SyncResult> {
+  const token = await getGoogleAccessToken();
+  if (!token) return { ok: false, error: "Not connected to Google. Sign out and sign in again." };
+  const state = await loadState(ownerId);
+  let added = 0, updated = 0;
+
+  try {
+    if (!state.pending.length) {
+      if (!force && state.lastAt && Date.now() - state.lastAt < MIN_GAP_MS) return { ok: true, done: true, remaining: 0, total: 0, added, updated, lastAt: state.lastAt };
+      // Overlap a day with the last run; emails already read are skipped.
+      const q = `${JOB_MAIL_QUERY} ${state.cursor ? `after:${state.cursor - 86400}` : "newer_than:180d"}`;
+      const ids = await listIds(token, q);
+      const seen = new Set((await db.applicationEmail.findMany({ where: { ownerId, gmailId: { in: ids } }, select: { gmailId: true } })).map((e) => e.gmailId));
+      state.pending = ids.filter((id) => !seen.has(id)).reverse(); // oldest first, so confirmations come before replies
+      state.total = state.pending.length;
+      state.startedAt = Math.floor(Date.now() / 1000);
+    }
+
+    const batch = state.pending.slice(0, BATCH);
+    const apps: JobApplication[] = await db.jobApplication.findMany({ where: { ownerId } });
+    let aiLeft = groqEnabled() ? AI_PER_BATCH : 0;
+
+    const metas = await inBatches(batch, 8, (id) => fetchMsg(token, id, false).catch(() => null));
+    for (const meta of metas) {
+      if (!meta) continue;
+      let m = toJobMail(meta);
+      let kind: MailKind = classify(m);
+      let p = parseJobMail(m);
+      // Read the whole email when the snippet isn't enough.
+      if ((kind !== "other" && !p.confident) || (kind === "other" && isAts(m.from) && !BOARDS.has(p.platform))) {
+        const full = await fetchMsg(token, m.id, true).catch(() => null);
+        if (full) {
+          const withBody = toJobMail(full, true);
+          if (withBody.text) { m = withBody; kind = classify(m); p = parseJobMail(m); }
+        }
+      }
+      const date = todayStr(new Date(m.date));
+      let applicationId: string | null = null;
+
+      if (kind === "applied") {
+        if (!p.confident && aiLeft > 0) {
+          aiLeft--;
+          const ai = await aiRead(m);
+          if (ai && !ai.isApplication) kind = "other";
+          else if (ai) p = { ...p, company: p.company || ai.company, role: p.role || ai.role, confident: !!(p.company || ai.company) && !!(p.role || ai.role) };
+        }
+      }
+
+      if (kind === "applied") {
+        // The same application often sends two emails (LinkedIn, then the company's own system).
+        const dup = apps.find((a) => sameCompany(a.company, p.company) && similarRole(a.role, p.role) && Math.abs(daysBetween(a.appliedOn, date)) <= 3);
+        if (dup) {
+          applicationId = dup.id;
+          const data: Partial<JobApplication> = {};
+          if (p.role && /^unknown/i.test(dup.role)) data.role = p.role;
+          if (BOARDS.has(p.platform) && !BOARDS.has(dup.source)) data.source = p.platform; // you applied through the board
+          if (dup.needsCheck && p.confident) data.needsCheck = false;
+          if (Object.keys(data).length) { await db.jobApplication.update({ where: { id: dup.id }, data }); Object.assign(dup, data); updated++; }
+        } else if (p.company || p.role) {
+          try {
+            const a = await db.jobApplication.create({
+              data: {
+                ownerId, company: p.company || "Unknown company", role: p.role || "Unknown role", appliedOn: date,
+                source: p.platform, status: "Applied", gmailId: m.id, threadId: m.threadId, needsCheck: !p.confident, statusOn: date,
+              },
+            });
+            apps.push(a);
+            applicationId = a.id;
+            added++;
+          } catch { /* already imported by another tab */ }
+        }
+      } else if (kind !== "other") {
+        // A reply: find the application it belongs to.
+        const company = p.company || companyFromSender(m.fromName, m.from);
+        const target = apps
+          .filter((a) => a.appliedOn <= date && (a.threadId === m.threadId || sameCompany(a.company, company)))
+          .sort((a, b) => b.appliedOn.localeCompare(a.appliedOn))[0];
+        if (target) {
+          applicationId = target.id;
+          const data: Partial<JobApplication> = {};
+          if (!target.firstReplyOn) data.firstReplyOn = date;
+          const ns = target.statusLocked ? null : nextStatus(target.status, kind);
+          if (ns) { data.status = ns; data.statusOn = date; }
+          if (Object.keys(data).length) { await db.jobApplication.update({ where: { id: target.id }, data }); Object.assign(target, data); updated++; }
+        }
+      }
+      await db.applicationEmail.createMany({ data: [{ ownerId, gmailId: m.id, kind, date, applicationId }], skipDuplicates: true });
+    }
+
+    state.pending = state.pending.slice(batch.length);
+    if (!state.pending.length) {
+      state.cursor = state.startedAt;
+      state.lastAt = Date.now();
+      // 30 days with no reply counts as no response.
+      const r = await db.jobApplication.updateMany({
+        where: { ownerId, status: "Applied", statusLocked: false, appliedOn: { lt: addDays(todayStr(), -30) } },
+        data: { status: "No response", statusOn: todayStr() },
+      });
+      updated += r.count;
+    }
+    await setSetting(ownerId, STATE_KEY, JSON.stringify(state));
+    return { ok: true, done: !state.pending.length, remaining: state.pending.length, total: state.total, added, updated, lastAt: state.lastAt };
+  } catch (e) {
+    return { ok: false, error: (e as Error).message };
+  }
+}
+
+function daysBetween(a: string, b: string) {
+  return (Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 86400000;
+}

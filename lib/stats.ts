@@ -2,7 +2,13 @@ import type { JobApplication, WorkPeriod } from "@prisma/client";
 import { addDays, diffDays, todayStr, weekStart } from "./time";
 
 export const STATUSES = ["Applied", "Screening", "Interview", "Offer", "Rejected", "No response"] as const;
-export const SOURCES = ["LinkedIn", "Indeed", "Company site", "Referral", "Recruiter", "Job Bank", "Other"] as const;
+export const SOURCES = ["LinkedIn", "Indeed", "Glassdoor", "Greenhouse", "Lever", "Workday", "Ashby", "iCIMS", "SmartRecruiters", "Company site", "Referral", "Recruiter", "Job Bank", "Other"] as const;
+
+const REPLIED = new Set(["Screening", "Interview", "Offer", "Rejected"]);
+const INTERVIEWED = new Set(["Interview", "Offer"]);
+/** The company answered in some way: a screen, an interview, an offer or a rejection. */
+export const replied = (a: Pick<JobApplication, "status" | "firstReplyOn">) => REPLIED.has(a.status) || !!a.firstReplyOn;
+const pct = (n: number, d: number) => (d ? Math.round((n / d) * 100) : 0);
 
 export function jobStats(apps: JobApplication[], today = todayStr()) {
   const ws = weekStart(today);
@@ -10,25 +16,49 @@ export function jobStats(apps: JobApplication[], today = todayStr()) {
     const d = addDays(ws, i);
     return { day: d, count: apps.filter((a) => a.appliedOn === d).length };
   });
-  const weeks = Array.from({ length: 8 }, (_, i) => {
-    const s = addDays(ws, -7 * (7 - i));
+  const weeks = Array.from({ length: 12 }, (_, i) => {
+    const s = addDays(ws, -7 * (11 - i));
     const e = addDays(s, 7);
     return { start: s, count: apps.filter((a) => a.appliedOn >= s && a.appliedOn < e).length };
   });
   const last30 = apps.filter((a) => diffDays(a.appliedOn, today) < 30 && a.appliedOn <= today);
-  const responded = apps.filter((a) => ["Screening", "Interview", "Offer"].includes(a.status)).length;
+  const repliedApps = apps.filter(replied);
+  const interviews = apps.filter((a) => INTERVIEWED.has(a.status)).length;
+  const offers = apps.filter((a) => a.status === "Offer").length;
+  const waits = apps.filter((a) => a.firstReplyOn).map((a) => diffDays(a.appliedOn, a.firstReplyOn!)).filter((n) => n >= 0);
   const byStatus = STATUSES.map((s) => ({ label: s, count: apps.filter((a) => a.status === s).length }));
-  const srcMap = new Map<string, number>();
-  for (const a of apps) srcMap.set(a.source, (srcMap.get(a.source) ?? 0) + 1);
-  const bySource = [...srcMap].map(([label, count]) => ({ label, count })).sort((a, b) => b.count - a.count);
+
+  const plat = new Map<string, { count: number; replies: number; interviews: number }>();
+  for (const a of apps) {
+    const r = plat.get(a.source) ?? { count: 0, replies: 0, interviews: 0 };
+    r.count++;
+    if (replied(a)) r.replies++;
+    if (INTERVIEWED.has(a.status)) r.interviews++;
+    plat.set(a.source, r);
+  }
+  const byPlatform = [...plat].map(([label, r]) => ({ label, ...r, replyRate: pct(r.replies, r.count) })).sort((a, b) => b.count - a.count);
+  const bySource = byPlatform.map(({ label, count }) => ({ label, count }));
+
   return {
     today: apps.filter((a) => a.appliedOn === today).length,
     thisWeek: week.reduce((n, d) => n + d.count, 0),
     last30: last30.length,
     total: apps.length,
-    responseRate: apps.length ? Math.round((responded / apps.length) * 100) : 0,
-    prShare: apps.length ? Math.round((apps.filter((a) => a.prEligible).length / apps.length) * 100) : 0,
-    week, weeks, byStatus, bySource,
+    replies: repliedApps.length,
+    interviews,
+    offers,
+    responseRate: pct(repliedApps.length, apps.length),
+    interviewRate: pct(interviews, apps.length),
+    avgReplyDays: waits.length ? Math.round(waits.reduce((a, b) => a + b, 0) / waits.length) : null,
+    prShare: pct(apps.filter((a) => a.prEligible).length, apps.length),
+    needsCheck: apps.filter((a) => a.needsCheck).length,
+    funnel: [
+      { label: "Applied", count: apps.length },
+      { label: "Heard back", count: repliedApps.length },
+      { label: "Interviewed", count: interviews },
+      { label: "Offer", count: offers },
+    ],
+    week, weeks, byStatus, bySource, byPlatform,
   };
 }
 

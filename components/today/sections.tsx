@@ -1,7 +1,8 @@
 import Link from "next/link";
-import { ArrowUpRight, CalendarHeart, Inbox, ListChecks, Briefcase, Hourglass, CheckCheck, Video, type LucideIcon } from "lucide-react";
-import { Card, CardContent, CardDescription, CardTitle } from "@/components/ui/card";
+import { ArrowUpRight, CalendarHeart, Inbox, ListChecks, Briefcase, Hourglass, CheckCheck, Video } from "lucide-react";
+import { Card, CardContent, CardTitle } from "@/components/ui/card";
 import { cn } from "@/lib/utils";
+import { CardHead as Head, pill } from "@/components/card-head";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { TaskCheck } from "@/components/task-check";
@@ -9,27 +10,13 @@ import { Empty, ErrorNote } from "@/components/page-shell";
 import { getInbox, getUpcomingEvents, type CalEvent } from "@/lib/google";
 import { needsAttention } from "@/lib/google-parse";
 import { getApplications, getKeyDates, getTasks, getWeeklyGoal } from "@/lib/queries";
+import { lastSyncedAt } from "@/lib/job-sync";
+import { GmailSync } from "@/components/jobs/gmail-sync";
 import { jobStats } from "@/lib/stats";
 import { addDays, diffDays, fmtDate, fmtTime, relDay, todayStr, type Period } from "@/lib/time";
 import type { Task } from "@prisma/client";
 
 const external = { target: "_blank", rel: "noreferrer" } as const;
-
-/** Card heading with an icon tile, title, subtitle and an optional pill link on the right. */
-function Head({ icon: Icon, title, desc, action }: { icon: LucideIcon; title: React.ReactNode; desc?: React.ReactNode; action?: React.ReactNode }) {
-  return (
-    <div className="flex items-start gap-3 px-(--card-spacing)">
-      <span aria-hidden className="grid size-10 shrink-0 place-items-center rounded-xl bg-foreground text-background"><Icon className="size-5" /></span>
-      <div className="min-w-0 flex-1">
-        <CardTitle className="text-[17px]">{title}</CardTitle>
-        {desc && <CardDescription>{desc}</CardDescription>}
-      </div>
-      {action}
-    </div>
-  );
-}
-
-const pill = "inline-flex h-8 shrink-0 items-center gap-1 rounded-full bg-muted px-3 text-sm font-medium text-foreground transition-colors hover:bg-foreground hover:text-background";
 
 export function SectionSkeleton({ rows = 3, title, className }: { rows?: number; title: string; className?: string }) {
   return (
@@ -230,24 +217,25 @@ function DotWeek({ week, today, label }: { week: { day: string; count: number }[
   );
 }
 
-export async function JobSearchCard({ ownerId }: { ownerId: string }) {
+export async function JobSearchCard({ ownerId, demo }: { ownerId: string; demo: boolean }) {
   const today = todayStr();
-  const [apps, goal] = await Promise.all([getApplications(ownerId), getWeeklyGoal(ownerId)]);
+  const [apps, goal, lastAt] = await Promise.all([getApplications(ownerId), getWeeklyGoal(ownerId), demo ? null : lastSyncedAt(ownerId)]);
   const s = jobStats(apps, today);
   const todays = apps.filter((a) => a.appliedOn === today);
   const pct = Math.min(100, Math.round((s.thisWeek / goal) * 100));
   return (
     <Card>
-      <Head icon={Briefcase} title="Job search" desc="This week" action={<Link href="/jobs" className={pill}>Log one</Link>} />
+      <Head icon={Briefcase} title="Job search" desc="This week" action={<Link href="/jobs" className={pill}>Analytics</Link>} />
       <CardContent className="grid gap-5">
         <div className="flex items-end justify-between gap-3">
           <p className="font-heading text-4xl font-semibold tabular-nums tracking-tight">{s.thisWeek}<span className="text-lg font-medium text-muted-foreground"> / {goal} applied</span></p>
-          <span className="rounded-full bg-accent px-2.5 py-1 text-xs font-semibold text-accent-foreground">{s.responseRate}% response</span>
+          <span className="rounded-full bg-accent px-2.5 py-1 text-xs font-semibold text-accent-foreground">{s.responseRate}% heard back</span>
         </div>
         <div role="progressbar" aria-label={`${s.thisWeek} of ${goal} applications this week`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct} className="h-2 overflow-hidden rounded-full bg-muted">
           <div className="h-full rounded-full bg-brand" style={{ width: `${pct}%` }} />
         </div>
         <DotWeek week={s.week} today={today} label="Applications per day this week" />
+        {!demo && <GmailSync compact lastAt={lastAt} demo={demo} />}
         {todays.length > 0 && (
           <ul className="divide-y border-t">
             {todays.map((a) => (

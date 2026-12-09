@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { guessApplication, isInterview, needsAttention, parseCalendarItems, parseFrom, parseGmailMessage, type Mail } from "@/lib/google-parse";
+import { isInterview, needsAttention, parseCalendarItems, parseFrom, parseGmailMessage, type Mail } from "@/lib/google-parse";
 
 describe("Gmail parsing", () => {
   it("splits display name and address", () => {
@@ -31,18 +31,6 @@ describe("Gmail parsing", () => {
     const person = msg([]);
     expect([promo.bulk, bulk.bulk, person.bulk]).toEqual([true, true, false]);
     expect(needsAttention([promo, bulk, person])).toEqual([person]);
-  });
-});
-
-describe("guessApplication", () => {
-  it.each([
-    ["Shopify Careers", "Thank you for applying to Shopify", "We've received your application for Developer, Front End.", "Shopify", "Developer, Front End"],
-    ["Helcim Talent", "Your application for Software Developer", "", "Helcim", "Software Developer"],
-    ["Benevity via Workday", "Application received: Frontend Developer - Calgary", "", "Benevity", "Frontend Developer"],
-    ["ATB Financial Careers", "Thanks for applying for the Business Analyst position", "", "ATB Financial", "Business Analyst"],
-    ["Acme", "Thanks for applying!", "", "Acme", ""],
-  ])("%s / %s", (fromName, subject, snippet, company, role) => {
-    expect(guessApplication({ fromName, subject, snippet })).toEqual({ company, role });
   });
 });
 

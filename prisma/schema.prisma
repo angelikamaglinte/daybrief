@@ -2,7 +2,7 @@ generator client {
   provider = "prisma-client-js"
 }
 
-// Supabase Postgres. When Supabase is added through the Vercel Marketplace,
+// Neon Postgres. When Neon is added through Vercel Storage,
 // Vercel fills in both variables automatically.
 datasource db {
   provider  = "postgresql"
@@ -42,11 +42,33 @@ model JobApplication {
   noc        String?
   link       String?
   notes      String?
-  gmailId    String?
+  gmailId    String?  // the confirmation email it was read from
+  threadId   String?
+  needsCheck Boolean  @default(false) // read from Gmail but company or role is a guess
+  statusLocked Boolean @default(false) // you set the status yourself: Gmail won't change it
+  firstReplyOn String? // first reply from the company (rejection, screen, interview, offer)
+  statusOn   String?  // when the status last changed
   createdAt  DateTime @default(now())
+
+  emails     ApplicationEmail[]
 
   @@unique([ownerId, gmailId])
   @@index([ownerId, appliedOn])
+}
+
+// Every job email the Gmail sync has looked at, so it is read once. Emails that
+// turned out not to be about an application are kept with kind "other".
+model ApplicationEmail {
+  id            String          @id @default(cuid())
+  ownerId       String
+  gmailId       String
+  kind          String          // applied | screening | interview | offer | rejected | other
+  date          String
+  applicationId String?
+  application   JobApplication? @relation(fields: [applicationId], references: [id], onDelete: SetNull)
+
+  @@unique([ownerId, gmailId])
+  @@index([applicationId])
 }
 
 model PrRole {

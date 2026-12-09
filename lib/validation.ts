@@ -43,6 +43,7 @@ export const applicationSchema = z.object({
   gmailId: optional(64),
 });
 
+export const appEditSchema = z.object({ id: z.string().min(1).max(40), company: required(120), role: required(160), source: z.enum(SOURCES).catch("Other") });
 export const statusSchema = z.object({ id: z.string().min(1).max(40), status: z.enum(STATUSES) });
 export const goalSchema = z.object({ goal: z.coerce.number().int().min(1).max(200) });
 

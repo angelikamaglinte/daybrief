@@ -43,29 +43,36 @@ test("tasks: add one, and a repeating task moves to its next date when ticked", 
   await expectAccessible(page);
 });
 
-test("jobs: log an application and see it counted", async ({ page }) => {
+test("jobs: analytics, and adding one by hand counts it", async ({ page }) => {
   await startDemo(page);
   await page.goto("/jobs");
-  const heading = page.getByRole("heading", { level: 1 });
-  const before = Number((await heading.textContent())!.match(/^(\d+)/)?.[1]);
-  await page.getByLabel("Company", { exact: true }).first().fill("Arcurve");
-  await page.getByLabel("Role", { exact: true }).first().fill("React Developer");
+  const main = page.locator("#main");
+  await expect(main.getByRole("heading", { name: "Funnel" })).toBeVisible();
+  await expect(main.getByRole("heading", { name: "By platform" })).toBeVisible();
+  await expect(main.getByRole("cell", { name: "Greenhouse", exact: true }).first()).toBeVisible();
+  const applied = main.getByText(/^\d+$/).first();
+  const before = Number(await applied.textContent());
+  await page.getByText("Add one by hand, or change your goal").click();
+  await page.getByLabel("Company", { exact: true }).last().fill("Arcurve");
+  await page.getByLabel("Role", { exact: true }).last().fill("React Developer");
   await page.getByText("Counts toward PR (TEER 0–3)").click();
   await page.getByRole("button", { name: "Log application" }).click();
   await expect(page.getByText("Logged React Developer at Arcurve")).toBeVisible();
-  await expect(heading).toContainText(`${before + 1} of 10`);
+  await expect(applied).toHaveText(String(before + 1));
   await expect(page.getByRole("cell", { name: /^React Developer/ })).toBeVisible();
   await expectAccessible(page);
 });
 
-test("jobs: log an application spotted in Gmail", async ({ page }) => {
+test("jobs: fix an application the Gmail reader wasn't sure about", async ({ page }) => {
   await startDemo(page);
   await page.goto("/jobs");
-  const spotted = page.locator("li").filter({ hasText: "Thank you for applying to Shopify" });
-  await expect(spotted.getByLabel("Role")).toHaveValue("Developer, Front End");
-  await spotted.getByRole("button", { name: "Log", exact: true }).click();
-  await expect(page.getByText("Logged Developer, Front End at Shopify")).toBeVisible();
-  await expect(page.getByText("Thank you for applying to Shopify")).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Check 2 applications" })).toBeVisible();
+  const row = page.locator("li").filter({ has: page.getByRole("button", { name: "Not an application" }) }).first();
+  await row.getByLabel("Company").fill("Pason");
+  await row.getByLabel("Role").fill("QA Analyst");
+  await row.getByRole("button", { name: "Save" }).click();
+  await expect(page.getByText("Saved QA Analyst at Pason")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Check 1 application" })).toBeVisible();
 });
 
 test("PR: import an agent export", async ({ page }) => {

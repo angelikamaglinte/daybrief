@@ -10,6 +10,7 @@ import { advanceRepeating, type Repeat } from "./tasks";
 import { requireViewer, type Viewer } from "./viewer";
 import { DEMO_ROW_LIMIT } from "./demo-session";
 import * as V from "./validation";
+import { syncStep, type SyncResult } from "./job-sync";
 
 export type ActionResult = { ok: boolean; message: string };
 const ok = (message: string): ActionResult => ({ ok: true, message });
@@ -111,9 +112,28 @@ export async function setAppStatus(id: string, status: string): Promise<ActionRe
   const v = await requireViewer();
   const d = V.statusSchema.safeParse({ id, status });
   if (!d.success) return fail("Unknown status");
-  await db.jobApplication.updateMany({ where: { id, ownerId: v.ownerId }, data: { status: d.data.status } });
+  // A status you set yourself wins: the Gmail sync won't change it afterwards.
+  await db.jobApplication.updateMany({ where: { id, ownerId: v.ownerId }, data: { status: d.data.status, statusLocked: true, statusOn: todayStr() } });
   refresh();
   return ok(`Marked ${status}`);
+}
+
+export async function updateApplication(_: unknown, f: FormData): Promise<ActionResult> {
+  const v = await requireViewer();
+  const d = parse(V.appEditSchema, f);
+  if (typeof d === "string") return fail(d);
+  await db.jobApplication.updateMany({ where: { id: d.id, ownerId: v.ownerId }, data: { company: d.company, role: d.role, source: d.source, needsCheck: false } });
+  refresh();
+  return ok(`Saved ${d.role} at ${d.company}`);
+}
+
+/** Read new job emails from Gmail. The browser calls this repeatedly until it reports done. */
+export async function syncJobs(force = false): Promise<SyncResult> {
+  const v = await requireViewer();
+  if (v.demo) return { ok: true, done: true, remaining: 0, total: 0, added: 0, updated: 0, lastAt: Date.now() };
+  const r = await syncStep(v.ownerId, force);
+  if (r.ok && r.done && (r.added || r.updated)) refresh();
+  return r;
 }
 
 export async function deleteApplication(id: string): Promise<ActionResult> {
@@ -121,16 +141,6 @@ export async function deleteApplication(id: string): Promise<ActionResult> {
   await db.jobApplication.deleteMany({ where: { id, ownerId: v.ownerId } });
   refresh();
   return ok("Deleted");
-}
-
-export async function dismissGmailSuggestion(gmailId: string): Promise<ActionResult> {
-  const v = await requireViewer();
-  const cur = await db.setting.findUnique({ where: { ownerId_key: { ownerId: v.ownerId, key: "dismissedGmail" } } });
-  const list = new Set((cur?.value ?? "").split(",").filter(Boolean));
-  list.add(gmailId.slice(0, 64));
-  await setSetting(v.ownerId, "dismissedGmail", [...list].slice(-300).join(","));
-  refresh();
-  return ok("Hidden");
 }
 
 export async function setWeeklyGoal(_: unknown, f: FormData): Promise<ActionResult> {

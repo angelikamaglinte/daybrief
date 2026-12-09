@@ -45,13 +45,6 @@ export function demoMails(): Mail[] {
   ];
 }
 
-export function demoApplicationMails(): Mail[] {
-  return [
-    mail("am1", 6, "Shopify Careers", "careers@shopify.example", "Thank you for applying to Shopify", "We've received your application for Developer, Front End."),
-    mail("am2", 28, "Helcim Talent", "talent@helcim.example", "Your application for Software Developer", "Thanks for your interest in Helcim."),
-  ];
-}
-
 export function demoSeed(ownerId: string, today: string) {
   const friday = addDays(today, (5 - dow(today) + 7) % 7);
   const tasks: Prisma.TaskCreateManyInput[] = [
@@ -66,7 +59,7 @@ export function demoSeed(ownerId: string, today: string) {
 
   const roles = ["Frontend Developer", "Software Developer", "Business Analyst", "Web Developer", "Full Stack Developer", "Product Analyst", "QA Analyst", "Data Analyst"];
   const companies = ["Benevity", "Neo Financial", "ATB Financial", "Helcim", "Shopify", "Symend", "Mogo", "Arcurve", "Enverus", "Showpass", "Circle Cardiac", "Pason", "Vendasta", "Jobber", "Bird"];
-  const sources = ["LinkedIn", "LinkedIn", "Company site", "Indeed", "Referral", "Job Bank"];
+  const sources = ["LinkedIn", "LinkedIn", "Greenhouse", "Indeed", "LinkedIn", "Workday", "Lever", "Indeed", "Company site", "Glassdoor"];
   const statuses = ["Applied", "Applied", "No response", "Screening", "Rejected", "Applied", "Interview"];
   const perWeek = [3, 5, 4, 6, 8, 5, 9, 7];
   const apps: Prisma.JobApplicationCreateManyInput[] = [];
@@ -92,6 +85,15 @@ export function demoSeed(ownerId: string, today: string) {
   for (const a of apps) {
     if (a.company === "Neo Financial" || a.company === "ATB Financial") a.status = "Interview";
   }
+  // Replies arrive a few days after applying, as the Gmail sync would record them.
+  apps.forEach((a, i) => {
+    if (a.status && a.status !== "Applied" && a.status !== "No response") a.firstReplyOn = addDays(a.appliedOn, 2 + (i % 9)) > today ? today : addDays(a.appliedOn, 2 + (i % 9));
+    a.statusOn = a.firstReplyOn ?? a.appliedOn;
+  });
+  // Two confirmations the reader couldn't fully parse, as they'd appear for a real account.
+  const recent = apps.filter((a) => a.appliedOn >= addDays(today, -10));
+  if (recent[0]) Object.assign(recent[0], { role: "Unknown role", needsCheck: true });
+  if (recent[2]) Object.assign(recent[2], { company: "Unknown company", needsCheck: true, source: "Glassdoor" });
 
   const pathways: Prisma.PrPathwayCreateManyInput[] = STARTER_PATHWAYS.slice(0, 3).map((p, i) => ({
     ownerId, name: p.name, summary: p.summary, link: p.link,
