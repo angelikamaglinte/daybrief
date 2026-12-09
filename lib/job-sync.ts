@@ -19,15 +19,25 @@ const BATCH = 25;
 const MIN_GAP_MS = 10 * 60 * 1000; // don't re-list Gmail more often than this unless asked
 const AI_PER_BATCH = 8;
 
-type State = { pending: string[]; total: number; startedAt: number; cursor: number | null; lastAt: number | null };
+// A listing reads at most LIST_CAP emails (newest first). When there are more, the rest
+// are read by further listings with before:<oldest seen>, until the 6 months are covered.
+const LIST_CAP = Number(process.env.JOB_SYNC_LIST_CAP) || 1500;
+type State = {
+  pending: string[]; total: number; startedAt: number; cursor: number | null; lastAt: number | null;
+  runStart?: number; more?: boolean; nextBefore?: number | null; before?: number | null;
+};
 export type SyncResult = { ok: true; done: boolean; remaining: number; total: number; added: number; updated: number; lastAt: number | null } | { ok: false; error: string };
 
 async function loadState(ownerId: string): Promise<State> {
+  let s: State;
   try {
-    return { pending: [], total: 0, startedAt: 0, cursor: null, lastAt: null, ...JSON.parse(await getSetting(ownerId, STATE_KEY, "{}")) };
+    s = { pending: [], total: 0, startedAt: 0, cursor: null, lastAt: null, ...JSON.parse(await getSetting(ownerId, STATE_KEY, "{}")) };
   } catch {
-    return { pending: [], total: 0, startedAt: 0, cursor: null, lastAt: null };
+    s = { pending: [], total: 0, startedAt: 0, cursor: null, lastAt: null };
   }
+  // Runs started before the cap was handled stopped at the cap: mark them to read further back.
+  if (s.more === undefined) s.more = s.total >= LIST_CAP - 10;
+  return s;
 }
 
 export async function lastSyncedAt(ownerId: string) {
@@ -44,8 +54,8 @@ async function listIds(token: string, q: string) {
     const j = await gfetch(token, `${gmail}?${p}`);
     ids.push(...((j.messages ?? []) as { id: string }[]).map((m) => m.id));
     page = j.nextPageToken;
-  } while (page && ids.length < 1500);
-  return ids;
+  } while (page && ids.length < LIST_CAP);
+  return { ids, more: !!page };
 }
 
 type GPart = { mimeType?: string; body?: { data?: string }; parts?: GPart[] };
@@ -114,11 +124,24 @@ export async function syncStep(ownerId: string, force: boolean): Promise<SyncRes
   let added = 0, updated = 0;
 
   try {
+    if (!state.pending.length && state.more) {
+      // The last listing stopped at the cap: continue from the oldest email it reached.
+      state.before = state.nextBefore ?? (await oldestReadSec(ownerId));
+      state.more = false;
+      state.nextBefore = null;
+    }
     if (!state.pending.length) {
-      if (!force && state.lastAt && Date.now() - state.lastAt < MIN_GAP_MS) return { ok: true, done: true, remaining: 0, total: 0, added, updated, lastAt: state.lastAt };
+      const backfill = !!state.before;
+      if (!backfill && !force && state.lastAt && Date.now() - state.lastAt < MIN_GAP_MS) return { ok: true, done: true, remaining: 0, total: 0, added, updated, lastAt: state.lastAt };
       // Overlap a day with the last run; emails already read are skipped.
-      const q = `${JOB_MAIL_QUERY} ${state.cursor ? `after:${state.cursor - 86400}` : "newer_than:180d"}`;
-      const ids = await listIds(token, q);
+      const range = backfill ? `newer_than:180d before:${state.before}` : state.cursor ? `after:${state.cursor - 86400}` : "newer_than:180d";
+      const { ids, more } = await listIds(token, `${JOB_MAIL_QUERY} ${range}`);
+      if (!backfill) state.runStart = Math.floor(Date.now() / 1000);
+      state.more = more;
+      if (more) {
+        const last = await fetchMsg(token, ids[ids.length - 1], false).catch(() => null);
+        state.nextBefore = last?.internalDate ? Math.floor(Number(last.internalDate) / 1000) + 1 : null;
+      }
       const seen = new Set((await db.applicationEmail.findMany({ where: { ownerId, gmailId: { in: ids } }, select: { gmailId: true } })).map((e) => e.gmailId));
       state.pending = ids.filter((id) => !seen.has(id)).reverse(); // oldest first, so confirmations come before replies
       state.total = state.pending.length;
@@ -176,6 +199,7 @@ export async function syncStep(ownerId: string, force: boolean): Promise<SyncRes
             apps.push(a);
             applicationId = a.id;
             added++;
+            updated += await attachEarlyReplies(ownerId, a);
           } catch { /* already imported by another tab */ }
         }
       } else if (kind !== "other") {
@@ -186,19 +210,23 @@ export async function syncStep(ownerId: string, force: boolean): Promise<SyncRes
           .sort((a, b) => b.appliedOn.localeCompare(a.appliedOn))[0];
         if (target) {
           applicationId = target.id;
-          const data: Partial<JobApplication> = {};
-          if (!target.firstReplyOn) data.firstReplyOn = date;
-          const ns = target.statusLocked ? null : nextStatus(target.status, kind);
-          if (ns) { data.status = ns; data.statusOn = date; }
-          if (Object.keys(data).length) { await db.jobApplication.update({ where: { id: target.id }, data }); Object.assign(target, data); updated++; }
+          if (await applyReply(target, kind, date)) updated++;
         }
+        await db.applicationEmail.createMany({ data: [{ ownerId, gmailId: m.id, kind, date, applicationId, company: company || null, threadId: m.threadId }], skipDuplicates: true });
+        continue;
       }
       await db.applicationEmail.createMany({ data: [{ ownerId, gmailId: m.id, kind, date, applicationId }], skipDuplicates: true });
     }
 
     state.pending = state.pending.slice(batch.length);
+    if (!state.pending.length && state.more) {
+      // More older mail to read: tell the browser to keep going.
+      await setSetting(ownerId, STATE_KEY, JSON.stringify(state));
+      return { ok: true, done: false, remaining: 0, total: state.total, added, updated, lastAt: state.lastAt };
+    }
     if (!state.pending.length) {
-      state.cursor = state.startedAt;
+      state.cursor = state.runStart ?? state.startedAt;
+      state.before = null;
       state.lastAt = Date.now();
       // 30 days with no reply counts as no response.
       const r = await db.jobApplication.updateMany({
@@ -212,6 +240,39 @@ export async function syncStep(ownerId: string, force: boolean): Promise<SyncRes
   } catch (e) {
     return { ok: false, error: (e as Error).message };
   }
+}
+
+/** Update an application for a reply. Returns true when something changed. */
+async function applyReply(target: JobApplication, kind: MailKind, date: string) {
+  const data: Partial<JobApplication> = {};
+  if (!target.firstReplyOn || date < target.firstReplyOn) data.firstReplyOn = date;
+  const ns = target.statusLocked ? null : nextStatus(target.status, kind);
+  if (ns) { data.status = ns; data.statusOn = date; }
+  if (!Object.keys(data).length) return false;
+  await db.jobApplication.update({ where: { id: target.id }, data });
+  Object.assign(target, data);
+  return true;
+}
+
+/** Replies read before their confirmation (older mail is read last) are attached once the application exists. */
+async function attachEarlyReplies(ownerId: string, app: JobApplication) {
+  const early = await db.applicationEmail.findMany({
+    where: { ownerId, applicationId: null, kind: { in: ["screening", "interview", "offer", "rejected"] }, date: { gte: app.appliedOn } },
+    orderBy: { date: "asc" },
+  });
+  let n = 0;
+  for (const e of early) {
+    if (e.threadId !== app.threadId && !sameCompany(e.company ?? "", app.company)) continue;
+    await db.applicationEmail.update({ where: { id: e.id }, data: { applicationId: app.id } });
+    if (await applyReply(app, e.kind as MailKind, e.date)) n++;
+  }
+  return n;
+}
+
+/** Start of the day of the oldest email read so far (plus a day of overlap), for reading further back. */
+async function oldestReadSec(ownerId: string) {
+  const e = await db.applicationEmail.findFirst({ where: { ownerId }, orderBy: { date: "asc" }, select: { date: true } });
+  return e ? Math.floor(Date.parse(`${e.date}T00:00:00Z`) / 1000) + 2 * 86400 : null;
 }
 
 function daysBetween(a: string, b: string) {

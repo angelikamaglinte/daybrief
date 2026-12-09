@@ -91,7 +91,7 @@ Each card on the Today page is its own Suspense boundary. A slow Gmail call does
 
 ## Quality
 
-- **58 unit and integration tests:** date math in a fixed time zone, repeating-task scheduling, CEC hour rules, Gmail parsing and filtering, job-email classification for each platform, the full Gmail job sync against a fake inbox and a real database, brief templates, validation and demo data.
+- **59 unit and integration tests:** date math in a fixed time zone, repeating-task scheduling, CEC hour rules, Gmail parsing and filtering, job-email classification for each platform, the full Gmail job sync against a fake inbox and a real database, brief templates, validation and demo data.
 - **11 end-to-end tests** run on the demo against a production build. They cover all three briefs, adding and ticking tasks, job analytics, adding an application by hand, fixing one the Gmail reader flagged, PR import, tracking, sign-out from the demo, and the phone layout.
 - **Accessibility:** every page is checked with axe for WCAG 2.2 A/AA in light and dark mode. Other a11y work: a skip link, real headings on every card, labelled controls, 44 px touch targets on phones, and a reduced-motion setting.
 - **CI** runs lint, typecheck, unit tests, build and end-to-end tests against a Postgres service on every push and pull request.

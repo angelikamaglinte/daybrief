@@ -64,11 +64,14 @@ model ApplicationEmail {
   gmailId       String
   kind          String          // applied | screening | interview | offer | rejected | other
   date          String
+  company       String? // for a reply that arrived before its confirmation was read
+  threadId      String?
   applicationId String?
   application   JobApplication? @relation(fields: [applicationId], references: [id], onDelete: SetNull)
 
   @@unique([ownerId, gmailId])
   @@index([applicationId])
+  @@index([ownerId, applicationId])
 }
 
 model PrRole {
