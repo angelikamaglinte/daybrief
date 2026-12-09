@@ -14,7 +14,7 @@ const inter = Inter({ subsets: ["latin"], variable: "--font-inter" });
 const space = Space_Grotesk({ subsets: ["latin"], variable: "--font-space", weight: ["500", "600", "700"] });
 
 export const metadata: Metadata = {
-  title: { default: "Life Dashboard", template: "%s · Life Dashboard" },
+  title: { default: "DayBrief", template: "%s · DayBrief" },
   description: "Your day in one place: Gmail, Google Calendar, tasks, job search and PR goals, grouped into morning, afternoon and evening briefs.",
   manifest: "/manifest.webmanifest",
   icons: { icon: "/icon.svg" },

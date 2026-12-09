@@ -30,8 +30,8 @@ export function SiteHeader({ demo, name }: { demo: boolean; name: string | null 
       )}
       <div className="mx-auto flex h-14 max-w-6xl items-center gap-2 px-4">
         <Link href="/" className="mr-2 flex items-center gap-2 font-heading text-lg font-bold">
-          <span aria-hidden className="grid size-7 place-items-center rounded-md bg-primary text-primary-foreground">L</span>
-          <span className="sr-only sm:not-sr-only">Life</span>
+          <span aria-hidden className="grid size-7 place-items-center rounded-md bg-primary text-primary-foreground">D</span>
+          <span className="sr-only sm:not-sr-only">DayBrief</span>
         </Link>
         <nav aria-label="Sections" className="-mx-1 hidden flex-1 gap-1 md:flex">
           {LINKS.map(({ href, label, icon: Icon }) => {

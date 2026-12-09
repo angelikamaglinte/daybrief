@@ -18,8 +18,8 @@ export default async function SignIn({ searchParams }: { searchParams: Promise<{
   return (
     <main id="main" className="grid min-h-dvh place-items-center bg-[#1240e0] px-4 py-12 text-white">
       <div className="w-full max-w-md">
-        <div className="mb-6 grid size-12 place-items-center rounded-xl bg-white font-heading text-2xl font-bold text-[#1240e0]" aria-hidden>L</div>
-        <h1 className="text-4xl font-semibold tracking-tight sm:text-5xl">Life Dashboard</h1>
+        <div className="mb-6 grid size-12 place-items-center rounded-xl bg-white font-heading text-2xl font-bold text-[#1240e0]" aria-hidden>D</div>
+        <h1 className="text-4xl font-semibold tracking-tight sm:text-5xl">DayBrief</h1>
         <p className="mt-3 text-lg text-white/85">Your day in one place, so you don’t have to check Gmail and Calendar separately.</p>
         <ul className="mt-6 grid gap-2.5">
           {FEATURES.map(({ icon: Icon, text }) => (

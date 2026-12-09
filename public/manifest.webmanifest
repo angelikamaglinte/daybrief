@@ -1,6 +1,6 @@
 {
-  "name": "Life Dashboard",
-  "short_name": "Life",
+  "name": "DayBrief",
+  "short_name": "DayBrief",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#ffffff",

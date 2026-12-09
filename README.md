@@ -1,4 +1,4 @@
-# Life Dashboard
+# DayBrief
 
 One screen for the day: Gmail, Google Calendar, tasks, job applications and Canadian PR goals, grouped into a **morning**, **afternoon** and **evening** brief.
 
