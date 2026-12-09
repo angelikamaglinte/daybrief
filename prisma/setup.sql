@@ -1,4 +1,4 @@
--- Creates DayBrief's tables. Paste into Supabase → SQL Editor → Run, once, on an empty database.
+-- Creates DayBrief's tables. Paste into your Postgres provider's SQL editor (Neon: Postgres database → SQL Editor) and run once, on an empty database.
 -- Generated from prisma/schema.prisma with: npx prisma migrate diff --from-empty --to-schema-datamodel prisma/schema.prisma --script
 -- CreateSchema
 CREATE SCHEMA IF NOT EXISTS "public";

@@ -2,7 +2,7 @@
 
 One screen for the day: Gmail, Google Calendar, tasks, job applications and Canadian PR goals, grouped into a **morning**, **afternoon** and **evening** brief.
 
-**[Try the live demo →](https://YOUR-DEPLOYMENT.vercel.app/demo)** No sign-in needed. It loads made-up data, which is wiped after 24 hours.
+**[Try the live demo →](https://daybrief-omega.vercel.app/demo)** No sign-in needed. It loads made-up data, which is wiped after 24 hours.
 
 ![Morning brief](docs/today-morning.png)
 
@@ -43,7 +43,7 @@ Google access is **read-only**. The app never sends, edits or deletes mail or ev
 | Framework | Next.js 15 (App Router, Server Components, Server Actions, streaming Suspense), React 19, TypeScript |
 | UI | shadcn/ui on Radix, Tailwind CSS 4, Recharts, next-themes (dark mode), sonner |
 | Auth | Auth.js v5 with Google (read-only Gmail and Calendar scopes) |
-| Data | Postgres on Supabase (added through the Vercel Marketplace), Prisma |
+| Data | Serverless Postgres on Neon (added through Vercel Storage), Prisma |
 | Validation | Zod on every form and import |
 | AI (optional) | Groq (Llama 3.3 70B) for briefs and for turning plain-text PR notes into structured data |
 | Testing | Vitest (unit), Playwright (end-to-end, desktop and phone), axe-core (WCAG 2.2 AA) |
@@ -58,7 +58,7 @@ flowchart LR
   B -->|form posts| SA[Server Actions + Zod]
   RSC --> Q[Queries scoped by ownerId]
   SA --> Q
-  Q --> PG[(Supabase Postgres)]
+  Q --> PG[(Neon Postgres)]
   RSC --> G[Google adapter]
   G -->|"server-only access token, refreshed when expired"| GAPI[Gmail + Calendar REST APIs]
   G -.->|demo mode| DD[Generated demo data]
@@ -69,7 +69,9 @@ Each card on the Today page is its own Suspense boundary. A slow Gmail call does
 
 ## Decisions and trade-offs
 
-**Auth.js instead of Supabase Auth.** The app needs Google *API* access, not just a login. Auth.js returns Google's refresh token directly, so I refresh access tokens myself in a few lines. That kept Supabase to one job (Postgres) and meant one less dashboard to configure.
+**Auth.js instead of a hosted auth service.** The app needs Google *API* access, not just a login. Auth.js returns Google's refresh token directly, so I refresh access tokens myself in a few lines. That keeps the database provider to one job (Postgres), so it can be swapped without touching sign-in.
+
+**Neon for the database.** It's plain Postgres that sleeps when idle and wakes on the next request. A portfolio demo can sit untouched for weeks and still load for the next visitor, without anyone restoring a paused project by hand.
 
 **Google tokens never reach the browser.** They live only in Auth.js's encrypted, httpOnly cookie. The `session` callback strips them out, so `useSession()` can't leak them, and server code reads them through a `server-only` module.
 
@@ -106,17 +108,17 @@ Measured with Lighthouse 12 (default mobile emulation with throttling) against `
 
 ## Run it yourself
 
-### 1. Database: Supabase via Vercel
+### 1. Database: Neon via Vercel
 1. Import the repo into Vercel.
-2. In the project, go to **Storage → Marketplace → Supabase** and create a database. Vercel adds `POSTGRES_PRISMA_URL` and `POSTGRES_URL_NON_POOLING` for you.
-3. Create the tables: open the database in Supabase, go to **SQL Editor**, paste the contents of [`prisma/setup.sql`](prisma/setup.sql) and click **Run**. (Or, from your computer: `vercel env pull .env`, then `npm run db:push`.)
+2. In the project, go to **Storage → Create Database → Neon** (Free plan) and connect it to the project. Leave "Create database branch for deployment" unticked. Vercel adds `POSTGRES_PRISMA_URL` and `POSTGRES_URL_NON_POOLING` for you, plus extras the app ignores.
+3. Create the tables: click **Open in Neon**, go to **Postgres database → SQL Editor** (Neon's own editor, which runs the whole script at once), paste the contents of [`prisma/setup.sql`](prisma/setup.sql) and click **Run**. (Or, from your computer: `vercel env pull .env`, then `npm run db:push`.)
 
 ### 2. Google OAuth
 1. In Google Cloud Console, create a project and enable the **Gmail API** and **Google Calendar API**.
 2. Set up the **OAuth consent screen**: External, in Testing mode, with your own Google account added as a test user.
 3. Create an **OAuth client ID** (Web application) with these redirect URIs:
    - `http://localhost:3000/api/auth/callback/google`
-   - `https://YOUR-DEPLOYMENT.vercel.app/api/auth/callback/google`
+   - `https://daybrief-omega.vercel.app/api/auth/callback/google`
 4. Put the client ID and secret in `AUTH_GOOGLE_ID` and `AUTH_GOOGLE_SECRET`.
 
 ### 3. Environment variables
@@ -124,7 +126,7 @@ Copy `.env.example` to `.env` and fill it in. Add the same values in Vercel → 
 
 | Variable | Required | Notes |
 | --- | --- | --- |
-| `POSTGRES_PRISMA_URL`, `POSTGRES_URL_NON_POOLING` | yes | Filled in by the Supabase integration |
+| `POSTGRES_PRISMA_URL`, `POSTGRES_URL_NON_POOLING` | yes | Filled in by the Neon integration |
 | `AUTH_SECRET` | yes | `npx auth secret` |
 | `AUTH_GOOGLE_ID`, `AUTH_GOOGLE_SECRET` | yes | From step 2 |
 | `ALLOWED_EMAIL` | recommended | Only this Google account can sign in with Google. If it's empty, any account can sign in, each with its own separate data |
