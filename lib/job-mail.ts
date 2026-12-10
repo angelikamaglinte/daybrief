@@ -83,6 +83,8 @@ function tidy(s: string) {
 
 /** Company name from a sender display name such as "Shopify Careers" or "Workday @ ATB". */
 export function companyFromSender(fromName: string, from: string) {
+  // A job board's own sender ("Indeed Apply", "LinkedIn Jobs") never names the employer.
+  if (BOARDS.has(platformOf(from))) return "";
   const name = tidy(
     fromName
       .replace(/\b(careers?|recruiting|recruitment|talent( acquisition)?( team)?|hiring( team)?|jobs?|hr|people( team)?|team|notifications?|no-?reply|do-?not-?reply|via \w+|workday|greenhouse|lever|ashby|icims|smartrecruiters)\b/gi, " ")
@@ -104,6 +106,7 @@ export function companyFromSender(fromName: string, from: string) {
 const cap = (s: string) => s.replace(/\b\w/g, (c) => c.toUpperCase());
 
 const COMPANY_RES = [
+  /(?:items|application|resume)s? (?:were|was|has been) sent to ([^\n]+?)(?:\.(?:\s|$)|!|\n|$)/i, // Indeed: "The following items were sent to Acme Inc."
   /application (?:was )?sent to ([^.\n|]+?)(?:\s+[-–|]|[.\n]|$)/i,
   /(?:applying|applied|application) (?:to|at|with) ([A-Z][^.\n!|]{1,60}?)(?:[.!\n|]|,| for | - | – |$)/,
   /your interest in (?:joining |working (?:at|with|for) )?([A-Z][^.\n!|]{1,60}?)(?:[.!\n|]|,| and | for |$)/,

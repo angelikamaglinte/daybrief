@@ -50,6 +50,16 @@ describe("parseJobMail", () => {
     expect(p.platform).toBe("Indeed");
   });
 
+  it("never takes Indeed's sender name for the employer", () => {
+    // The snippet and plain-text part of an Indeed confirmation don't name the employer.
+    const short = parseJobMail(mail("indeedapply@indeed.com", "Indeed Apply", "Indeed Application: Software Developer", "We'll help you get started"));
+    expect(short).toMatchObject({ company: "", role: "Software Developer", confident: false });
+    // The HTML part does.
+    const full = parseJobMail(mail("indeedapply@indeed.com", "Indeed Apply", "Indeed Application: Software Developer",
+      "Your application has been submitted. Good luck!\n\nApplication submitted\nSoftware Developer\nHelm Operations Software inc\n- Remote\nThe following items were sent to Helm Operations Software inc. Good luck!\nApplication\nResume"));
+    expect(full).toMatchObject({ company: "Helm Operations Software", role: "Software Developer", platform: "Indeed", confident: true });
+  });
+
   it("reads Greenhouse", () => {
     const p = parseJobMail(mail("no-reply@us.greenhouse-mail.io", "Benevity", "Thank you for applying to Benevity", "Hi Angelika, Thanks for applying to Benevity. Your application for the Software Developer role has been received."));
     expect(p).toMatchObject({ company: "Benevity", role: "Software Developer", platform: "Greenhouse", confident: true });
@@ -87,6 +97,8 @@ describe("matching", () => {
   it("reads the company from a sender name", () => {
     expect(companyFromSender("Shopify Careers", "careers@shopify.com")).toBe("Shopify");
     expect(companyFromSender("", "talent@careers.mogo.ca")).toBe("Mogo");
+    expect(companyFromSender("Indeed Apply", "indeedapply@indeed.com")).toBe("");
+    expect(companyFromSender("LinkedIn Jobs", "jobs-noreply@linkedin.com")).toBe("");
   });
 
   it("moves status forward, never back", () => {

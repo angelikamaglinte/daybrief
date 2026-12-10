@@ -24,8 +24,31 @@ const AI_PER_BATCH = 8;
 const LIST_CAP = Number(process.env.JOB_SYNC_LIST_CAP) || 1500;
 type State = {
   pending: string[]; total: number; startedAt: number; cursor: number | null; lastAt: number | null;
-  runStart?: number; more?: boolean; nextBefore?: number | null; before?: number | null;
+  runStart?: number; more?: boolean; nextBefore?: number | null; before?: number | null; version?: number;
 };
+
+// Bump when the email reader gets a fix that should be applied to mail already read.
+// 2: Indeed confirmations were saved under the company "Indeed Apply", and merged together.
+const READER_VERSION = 2;
+const BOARD_AS_COMPANY = /^(indeed|linkedin|glassdoor|ziprecruiter|job bank)( apply| jobs?)?$/i;
+
+/**
+ * Undo what an older reader got wrong: remove the applications it saved under a job board's
+ * name (unless you set their status yourself) and forget their emails, so they're read again.
+ */
+async function repair(ownerId: string, state: State) {
+  const bad = (await db.jobApplication.findMany({ where: { ownerId, statusLocked: false }, select: { id: true, company: true } }))
+    .filter((a) => BOARD_AS_COMPANY.test(a.company.trim()))
+    .map((a) => a.id);
+  if (bad.length) {
+    await db.applicationEmail.deleteMany({ where: { ownerId, applicationId: { in: bad } } });
+    await db.jobApplication.deleteMany({ where: { ownerId, id: { in: bad } } });
+    // List the whole 6 months again; emails already read are skipped, so only these are re-read.
+    Object.assign(state, { pending: [], total: 0, cursor: null, more: false, before: null, nextBefore: null, lastAt: null });
+  }
+  state.version = READER_VERSION;
+  await setSetting(ownerId, STATE_KEY, JSON.stringify(state));
+}
 export type SyncResult = { ok: true; done: boolean; remaining: number; total: number; added: number; updated: number; lastAt: number | null } | { ok: false; error: string };
 
 async function loadState(ownerId: string): Promise<State> {
@@ -61,23 +84,34 @@ async function listIds(token: string, q: string) {
 type GPart = { mimeType?: string; body?: { data?: string }; parts?: GPart[] };
 type GMsg = { id: string; threadId: string; snippet?: string; internalDate?: string; payload?: GPart & { headers?: { name: string; value: string }[] } };
 
-function bodyText(p: GPart | undefined): string {
+function partOf(p: GPart | undefined, type: string): string {
   if (!p) return "";
-  if (p.mimeType === "text/plain" && p.body?.data) return Buffer.from(p.body.data, "base64url").toString("utf8");
-  for (const c of p.parts ?? []) { const t = bodyText(c); if (t) return t; }
-  if (p.mimeType === "text/html" && p.body?.data) {
-    return Buffer.from(p.body.data, "base64url").toString("utf8")
-      .replace(/<(style|script)[\s\S]*?<\/\1>/gi, " ").replace(/<br\s*\/?>|<\/(p|div|tr|li|h\d)>/gi, "\n")
-      .replace(/<[^>]+>/g, " ").replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").replace(/&#39;|&rsquo;/g, "’").replace(/[ \t]+/g, " ");
-  }
+  if (p.mimeType === type && p.body?.data) return Buffer.from(p.body.data, "base64url").toString("utf8");
+  for (const c of p.parts ?? []) { const t = partOf(c, type); if (t) return t; }
   return "";
+}
+
+const htmlToText = (h: string) =>
+  h.replace(/<(style|script|head)[\s\S]*?<\/\1>/gi, " ").replace(/<br\s*\/?>|<\/(p|div|tr|td|li|h\d|table)>/gi, "\n")
+    .replace(/<[^>]+>/g, " ").replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").replace(/&#39;|&rsquo;/g, "’").replace(/&quot;/g, '"')
+    .replace(/[\u200b-\u200f\u00ad\u034f]/g, "").replace(/[ \t]+/g, " ").replace(/ *\n[ \n]*/g, "\n");
+
+/**
+ * The email's text. Both parts are kept: some senders (Indeed) put the employer's name
+ * only in the HTML part, and leave the plain-text part almost empty.
+ */
+function bodyText(p: GPart | undefined): string {
+  const plain = partOf(p, "text/plain").trim();
+  const html = partOf(p, "text/html");
+  const fromHtml = html ? htmlToText(html).trim() : "";
+  return [plain, fromHtml].filter(Boolean).join("\n\n");
 }
 
 function toJobMail(m: GMsg, full = false): JobMail {
   const h = m.payload?.headers ?? [];
   const get = (n: string) => h.find((x) => x.name.toLowerCase() === n.toLowerCase())?.value ?? "";
   const f = parseFrom(get("From"));
-  const text = full ? bodyText(m.payload).replace(/\n{3,}/g, "\n\n").slice(0, 2000) : (m.snippet ?? "").replace(/&#39;/g, "'").replace(/&amp;/g, "&").replace(/&quot;/g, '"');
+  const text = full ? bodyText(m.payload).replace(/\n{3,}/g, "\n\n").slice(0, 4000) : (m.snippet ?? "").replace(/&#39;/g, "'").replace(/&amp;/g, "&").replace(/&quot;/g, '"');
   return {
     id: m.id, threadId: m.threadId, from: f.email.toLowerCase(), fromName: f.name === f.email ? "" : f.name,
     subject: get("Subject"), text, date: new Date(Number(m.internalDate ?? Date.now())).toISOString(),
@@ -124,6 +158,7 @@ export async function syncStep(ownerId: string, force: boolean): Promise<SyncRes
   let added = 0, updated = 0;
 
   try {
+    if ((state.version ?? 1) < READER_VERSION) await repair(ownerId, state);
     if (!state.pending.length && state.more) {
       // The last listing stopped at the cap: continue from the oldest email it reached.
       state.before = state.nextBefore ?? (await oldestReadSec(ownerId));
@@ -180,7 +215,10 @@ export async function syncStep(ownerId: string, force: boolean): Promise<SyncRes
 
       if (kind === "applied") {
         // The same application often sends two emails (LinkedIn, then the company's own system).
-        const dup = apps.find((a) => sameCompany(a.company, p.company) && similarRole(a.role, p.role) && Math.abs(daysBetween(a.appliedOn, date)) <= 3);
+        // Two confirmations from the same platform are two applications, unless they share a thread.
+        const dup = apps.find((a) =>
+          sameCompany(a.company, p.company) && similarRole(a.role, p.role) && Math.abs(daysBetween(a.appliedOn, date)) <= 3 &&
+          (a.source !== p.platform || a.threadId === m.threadId));
         if (dup) {
           applicationId = dup.id;
           const data: Partial<JobApplication> = {};
