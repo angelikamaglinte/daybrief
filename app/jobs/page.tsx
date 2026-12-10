@@ -24,7 +24,7 @@ import { getViewer } from "@/lib/viewer";
 import { db, getSetting } from "@/lib/db";
 import { SegmentTabs } from "@/components/segment-tabs";
 import { LeadsView } from "@/components/jobs/leads";
-import { QUOTA_KEY, fantasticEnabled, parseQuota } from "@/lib/routines/job-search";
+import { QUOTA_KEY, jsearchEnabled, parseQuota } from "@/lib/routines/job-search";
 
 export const metadata: Metadata = { title: "Jobs" };
 export const dynamic = "force-dynamic";
@@ -82,7 +82,7 @@ export default async function Jobs({ searchParams }: { searchParams: Promise<{ q
       <PageShell title="Job search" description="Postings the daily search found for your search profile. Save the ones you like, mark them applied when you do.">
         {tabs}
         <LeadsView
-          leads={leads} today={today} tier={tier} demo={viewer.demo} source={fantasticEnabled()} credits={quota ? { left: quota.jobsRemaining, limit: quota.jobsLimit, resetsOn: quota.resetsOn } : null}
+          leads={leads} today={today} tier={tier} demo={viewer.demo} source={jsearchEnabled()} credits={quota ? { left: quota.remaining, limit: quota.limit, resetsOn: quota.resetsOn } : null}
           lastRun={lastRun ? { at: lastRun.finishedAt ?? lastRun.startedAt, summary: lastRun.summary, status: lastRun.status } : null}
           appliedThisWeek={s.thisWeek} goal={goal}
         />

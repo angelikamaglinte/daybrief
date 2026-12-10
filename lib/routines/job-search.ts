@@ -5,150 +5,149 @@ import { addDays, diffDays, todayStr } from "../time";
 import { PROFILE_KEY, parseProfile, skillList, type SearchProfile } from "./profile";
 import { appliedAlready, dedupe, leadKey, toLead, type Lead, type Posting, type Skip } from "./leads";
 
-// The daily job search: asks Fantastic.jobs for new postings that match the titles in your
-// search profile, in your province and remote across Canada, then keeps the ones that fit.
-// Fantastic.jobs indexes LinkedIn and about 60 applicant-tracking systems (company career pages).
+// The daily job search: asks JSearch (Google for Jobs: LinkedIn, Indeed, Glassdoor and company
+// sites) for recent postings for your role groups, in your city and remote across Canada, then
+// keeps the ones that fit. The free plan allows 200 searches a month, so a run makes about 7:
+// your priority-1 groups every day, and the other groups in turn.
 
-const API = "https://data.fantastic.jobs/v1";
+const API = "https://jsearch.p.rapidapi.com/search";
+const HOST = "jsearch.p.rapidapi.com";
 export const QUOTA_KEY = "jobSearchQuota";
-export const fantasticEnabled = () => !!process.env.FANTASTIC_JOBS_API_KEY;
+export const jsearchEnabled = () => !!process.env.JSEARCH_API_KEY;
+const monthlyLimit = () => Math.max(1, Number(process.env.JSEARCH_MONTHLY_LIMIT) || 200);
+const MAX_PER_RUN = 10;
 
-/** The fields of an active-ats / active-jb job that the search uses. */
-export type FantasticJob = {
-  id: number | string; title?: string; organization?: string | null; url?: string; source?: string;
-  date_posted?: string | null; date_created?: string; date_valid_through?: string | null;
-  locations_normalized?: string[] | null; location_type?: string | null;
-  employment_type?: string[] | null; ai_employment_type?: string[] | null;
-  ai_work_arrangement?: string | null; ai_remote_location_normalized?: string[] | null; ai_remote_location?: string[] | null;
-  ai_salary_currency?: string | null; ai_salary_value?: number | null; ai_salary_min_value?: number | null; ai_salary_max_value?: number | null; ai_salary_unit_text?: string | null;
-  ai_key_skills?: string[] | null; ai_keywords?: string[] | null; ai_requirements_summary?: string | null;
-  org_linkedin_recruitment_agency_derived?: boolean | null;
+/** The fields of a JSearch job that the search uses. */
+export type JSearchJob = {
+  job_id: string; job_title?: string; employer_name?: string | null; job_publisher?: string | null;
+  job_apply_link?: string | null; job_google_link?: string | null; job_description?: string | null;
+  job_is_remote?: boolean | null; job_posted_at_datetime_utc?: string | null; job_posted_at_timestamp?: number | null;
+  job_city?: string | null; job_state?: string | null; job_country?: string | null; job_location?: string | null;
+  job_employment_type?: string | null; job_employment_types?: string[] | null;
+  job_min_salary?: number | null; job_max_salary?: number | null; job_salary_period?: string | null; job_salary_currency?: string | null;
+  job_offer_expiration_datetime_utc?: string | null;
+  job_highlights?: { Qualifications?: string[]; Responsibilities?: string[] } | null;
 };
 
 const PER_YEAR: Record<string, number> = { HOUR: 2080, DAY: 260, WEEK: 52, MONTH: 12, YEAR: 1 };
-const ARRANGEMENT: Record<string, string> = { "Remote Solely": "Remote", "Remote OK": "Remote", Hybrid: "Hybrid", "On-site": "Onsite" };
+const https = (u?: string | null) => (u && /^https:\/\//.test(u) ? u : "");
 
-/** Remote jobs are sometimes open only to people in one region; this checks Canada (or your province) is allowed. */
-function remoteOpenTo(j: FantasticJob, province: string) {
-  const where = j.ai_remote_location_normalized ?? j.ai_remote_location;
-  if (!where?.length) return true;
-  return where.some((w) => w.trim() === "Canada" || (!!province && w.includes(province)));
-}
-
-export function fromFantastic(j: FantasticJob, remoteQuery = false, province = ""): Posting {
-  const types = j.ai_employment_type?.length ? j.ai_employment_type : (j.employment_type ?? []).map((t) => t.toUpperCase().replace(/[\s-]+/g, "_"));
-  const unit = PER_YEAR[(j.ai_salary_unit_text ?? "YEAR").toUpperCase()] ?? 1;
+export function fromJSearch(j: JSearchJob, remoteQuery = false): Posting {
+  const types = (j.job_employment_types?.length ? j.job_employment_types : j.job_employment_type ? j.job_employment_type.split(/[,\s]+/) : []).map((t) => t.toUpperCase().replace(/[^A-Z]/g, ""));
+  const unit = PER_YEAR[(j.job_salary_period ?? "YEAR").toUpperCase()] ?? 1;
   // Only Canadian-dollar (or unlabelled) salaries are compared with your floor.
-  const cad = !j.ai_salary_currency || j.ai_salary_currency === "CAD";
+  const cad = !j.job_salary_currency || j.job_salary_currency.toUpperCase() === "CAD";
   const yearly = (n?: number | null) => (cad && n ? Math.round(n * unit) : null);
-  let arrangement = j.ai_work_arrangement ? ARRANGEMENT[j.ai_work_arrangement] ?? null : j.location_type === "TELECOMMUTE" ? "Remote" : null;
-  // A remote job open only to, say, Ontario residents isn't remote for you.
-  if (remoteQuery && arrangement === "Remote" && !remoteOpenTo(j, province)) arrangement = "Remote (region-locked)";
-  const description = [j.ai_requirements_summary, (j.ai_key_skills ?? []).join(", "), (j.ai_keywords ?? []).join(", ")].filter(Boolean).join("\n");
+  const country = (j.job_country ?? "").toUpperCase();
+  // A remote job based outside Canada usually can't hire from here.
+  const arrangement = j.job_is_remote ? (country && country !== "CA" && country !== "CANADA" ? "Remote (outside Canada)" : "Remote") : null;
+  const place = [j.job_city, j.job_state].filter(Boolean).join(", ") || j.job_location || "";
+  const highlights = [...(j.job_highlights?.Qualifications ?? []), ...(j.job_highlights?.Responsibilities ?? [])].join("\n");
+  const posted = j.job_posted_at_datetime_utc || (j.job_posted_at_timestamp ? new Date(j.job_posted_at_timestamp * 1000).toISOString() : "");
   return {
-    id: `fj:${j.id}`,
-    title: (j.title ?? "").trim(),
-    company: (j.organization ?? "").trim(),
-    location: (j.locations_normalized ?? []).slice(0, 2).join(" / ") || (arrangement === "Remote" ? "Remote, Canada" : ""),
-    description,
-    created: j.date_posted || j.date_created || new Date().toISOString(),
-    url: /^https:\/\//.test(j.url ?? "") ? j.url! : "", // only https links are ever shown
-    salaryMin: yearly(j.ai_salary_min_value ?? j.ai_salary_value),
-    salaryMax: yearly(j.ai_salary_max_value ?? j.ai_salary_value),
+    id: `js:${j.job_id}`,
+    title: (j.job_title ?? "").trim(),
+    company: (j.employer_name ?? "").trim(),
+    location: place || (arrangement === "Remote" ? "Remote, Canada" : ""),
+    description: `${(j.job_description ?? "").slice(0, 5000)}\n${highlights}`.trim(),
+    created: posted || new Date().toISOString(),
+    url: https(j.job_apply_link) || https(j.job_google_link), // only https links are ever shown
+    salaryMin: yearly(j.job_min_salary),
+    salaryMax: yearly(j.job_max_salary),
     salaryPredicted: false,
-    contractType: types.includes("TEMPORARY") || types.includes("CONTRACTOR") ? "contract" : null,
-    contractTime: types.includes("FULL_TIME") ? "full_time" : types.includes("PART_TIME") ? "part_time" : null,
+    contractType: types.includes("CONTRACTOR") ? "contract" : null,
+    contractTime: types.includes("FULLTIME") ? "full_time" : types.includes("PARTTIME") ? "part_time" : null,
     remoteQuery,
     arrangement,
-    contractor: types.length > 0 && types.every((t) => t === "CONTRACTOR"),
-    agency: j.org_linkedin_recruitment_agency_derived ?? null,
-    closesOn: j.date_valid_through?.slice(0, 10) ?? null,
+    agency: null,
+    closesOn: j.job_offer_expiration_datetime_utc?.slice(0, 10) ?? null,
   };
 }
 
-/** A title as a phrase for title_advanced: 'software developer'. Operator characters are dropped. */
-const phrase = (t: string) => {
-  const w = t.toLowerCase().replace(/\.net\b/g, " net ").replace(/[^a-z0-9]+/g, " ").trim();
-  return w ? (w.includes(" ") ? `'${w}'` : w) : "";
-};
+export type Query = { key: string; label: string; query: string; remote: boolean; daily: boolean };
 
-/** One Boolean title search covering every title in the given tiers. */
-export function titleQuery(p: SearchProfile, maxTier = 3) {
-  const all = p.groups.filter((g) => g.tier <= maxTier).flatMap((g) => g.titles.map(phrase)).filter(Boolean);
-  return [...new Set(all)].join(" | ").slice(0, 8000);
-}
+const orTitles = (titles: string[]) => titles.map((t) => `"${t.replace(/"/g, "")}"`).join(" OR ");
 
-export type Query = { name: string; endpoint: "active-jb" | "active-ats"; remote: boolean; share: number; params: Record<string, string> };
-
-/** The searches one run makes: LinkedIn and company career pages in your province, and LinkedIn remote across Canada. */
-export function plannedQueries(p: SearchProfile): Query[] {
-  const place = p.province || p.city;
+/** Every search the profile calls for. Priority-1 groups run daily; the rest take turns. */
+export function allQueries(p: SearchProfile): Query[] {
+  const place = [p.city, p.province].filter(Boolean).join(", ");
   const out: Query[] = [];
-  if (place) {
-    out.push({ name: "LinkedIn", endpoint: "active-jb", remote: false, share: 0.4, params: { location_advanced: phrase(place), title_advanced: titleQuery(p), exclude_ats_duplicate: "true" } });
-    out.push({ name: "Company career pages", endpoint: "active-ats", remote: false, share: 0.25, params: { location_advanced: phrase(place), title_advanced: titleQuery(p), include_basic_organization_details: "true" } });
+  const byTier = (t: number) => p.groups.filter((g) => g.tier === t && g.titles.length);
+  for (const tier of [1, 2, 3]) {
+    if (place) for (const g of byTier(tier)) out.push({ key: `${g.name}|local`, label: `${g.name} in ${p.city || p.province}`, query: `${orTitles(g.titles.slice(0, 5))} in ${place}`, remote: false, daily: tier === 1 });
+    // Remote: one search per tier, with each group's main titles.
+    if (p.remoteCanada && tier <= 2 && byTier(tier).length) {
+      const titles = byTier(tier).flatMap((g) => g.titles.slice(0, tier === 1 ? 2 : 1)).slice(0, 8);
+      out.push({ key: `tier${tier}|remote`, label: `Priority ${tier} remote in Canada`, query: `${orTitles(titles)} remote in Canada`, remote: true, daily: tier === 1 });
+    }
   }
-  if (p.remoteCanada) {
-    out.push({ name: "Remote in Canada", endpoint: "active-jb", remote: true, share: 0.35, params: { location: "Canada", title_advanced: titleQuery(p, 2), ai_work_arrangement: "Remote Solely,Remote OK", exclude_ats_duplicate: "true" } });
-  }
-  const total = out.reduce((n, q) => n + q.share, 0) || 1;
-  return out.map((q) => ({ ...q, share: q.share / total }));
+  return out;
 }
 
-export type Quota = { jobsRemaining: number; jobsLimit: number; requestsRemaining: number | null; resetsOn: string | null; checkedOn: string };
+/** The searches for one run: the daily ones first, then the others in turn by day, up to the budget. */
+export function plannedQueries(p: SearchProfile, budget: number, today: string): Query[] {
+  const all = allQueries(p);
+  const daily = all.filter((q) => q.daily).slice(0, budget);
+  const pool = all.filter((q) => !q.daily);
+  const slots = Math.min(pool.length, budget - daily.length);
+  if (slots <= 0) return daily;
+  const start = (Math.max(0, diffDays("2026-01-01", today)) * slots) % pool.length;
+  return [...daily, ...Array.from({ length: slots }, (_, i) => pool[(start + i) % pool.length])];
+}
+
+export type Quota = { remaining: number; limit: number; resetsOn: string | null; checkedOn: string };
 
 export function parseQuota(raw: string): Quota | null {
   try {
     const q = JSON.parse(raw) as Quota;
-    return typeof q.jobsRemaining === "number" ? q : null;
+    return typeof q.remaining === "number" && typeof q.limit === "number" ? q : null;
   } catch {
     return null;
   }
 }
 
-const DEFAULT_PER_RUN = 18;
+const nextMonth = (today: string) => `${addDays(`${today.slice(0, 7)}-28`, 4).slice(0, 7)}-01`;
 
-/**
- * How many jobs one run may take. Every job returned uses a credit, so the credits left are
- * spread over the search days before they renew (the search runs about six days a week).
- */
-export function jobsPerRun(q: Quota | null, today: string) {
-  if (!q) return DEFAULT_PER_RUN;
-  if (q.resetsOn && q.resetsOn <= today) return DEFAULT_PER_RUN; // renewed since we last looked
+/** Searches left now: the saved count, or a full month once the reset date has passed. */
+export function currentQuota(q: Quota | null, today: string): Quota {
+  if (!q || (q.resetsOn && q.resetsOn <= today) || (!q.resetsOn && q.checkedOn.slice(0, 7) !== today.slice(0, 7))) {
+    return { remaining: monthlyLimit(), limit: monthlyLimit(), resetsOn: q?.resetsOn && q.resetsOn > today ? q.resetsOn : nextMonth(today), checkedOn: today };
+  }
+  return q;
+}
+
+/** How many searches one run may make: what's left, spread over the search days before it renews. */
+export function searchesPerRun(q: Quota, today: string) {
   const days = q.resetsOn ? Math.max(1, diffDays(today, q.resetsOn)) : 30;
   const runsLeft = Math.max(1, Math.ceil((days * 6) / 7));
-  return Math.max(0, Math.min(300, Math.floor(q.jobsRemaining / runsLeft)));
+  return Math.max(0, Math.min(MAX_PER_RUN, Math.floor(q.remaining / runsLeft)));
 }
 
-function quotaFrom(h: Headers, today: string): Quota | null {
+function quotaFrom(h: Headers, fallback: Quota, today: string): Quota {
   const n = (k: string) => { const v = h.get(k); return v === null || v === "" || Number.isNaN(Number(v)) ? null : Number(v); };
-  const jobsRemaining = n("x-api-jobs-remaining");
-  if (jobsRemaining === null) return null;
-  const reset = h.get("x-api-next-billing-date");
-  return { jobsRemaining, jobsLimit: n("x-api-jobs-limit") ?? jobsRemaining, requestsRemaining: n("x-api-requests-remaining"), resetsOn: reset ? reset.slice(0, 10) : null, checkedOn: today };
+  const remaining = n("x-ratelimit-requests-remaining");
+  if (remaining === null) return fallback;
+  const reset = n("x-ratelimit-requests-reset"); // seconds until the monthly count resets
+  return {
+    remaining,
+    limit: n("x-ratelimit-requests-limit") ?? fallback.limit,
+    resetsOn: reset !== null ? todayStr(new Date(Date.now() + reset * 1000)) : fallback.resetsOn,
+    checkedOn: today,
+  };
 }
 
-async function problem(res: Response) {
-  try {
-    const j = (await res.json()) as { detail?: string; title?: string; message?: string };
-    return String(j.detail || j.message || j.title || "").slice(0, 160);
-  } catch {
-    return "";
-  }
-}
-
-async function search(q: Query, base: Record<string, string>, limit: number, fetcher: typeof fetch) {
-  const params = new URLSearchParams({ ...base, ...q.params, limit: String(limit) });
-  const res = await fetcher(`${API}/${q.endpoint}?${params}`, {
-    headers: { Authorization: `Bearer ${process.env.FANTASTIC_JOBS_API_KEY ?? ""}` },
+async function search(q: Query, fetcher: typeof fetch) {
+  const params = new URLSearchParams({ query: q.query, page: "1", num_pages: "1", country: "ca", date_posted: "3days" });
+  if (q.remote) { params.set("work_from_home", "true"); params.set("remote_jobs_only", "true"); }
+  const res = await fetcher(`${API}?${params}`, {
+    headers: { "X-RapidAPI-Key": process.env.JSEARCH_API_KEY ?? "", "X-RapidAPI-Host": HOST },
     cache: "no-store",
   });
-  if (res.status === 401 || res.status === 403) throw new Error("Fantastic.jobs refused the API key. Check FANTASTIC_JOBS_API_KEY in Vercel.");
-  if (res.status === 429) throw new Error("Fantastic.jobs credits or rate limit reached. The search will try again next time.");
-  if (res.status === 400) throw new Error(`Fantastic.jobs couldn't read the ${q.name} search${(await problem(res)).replace(/^(.)/, ": $1")}`);
-  if (!res.ok) throw new Error(`Fantastic.jobs returned ${res.status} for the ${q.name} search.`);
-  const body = (await res.json()) as FantasticJob[] | { jobs?: FantasticJob[]; data?: FantasticJob[] };
-  const jobs = Array.isArray(body) ? body : body.jobs ?? body.data ?? [];
+  if (res.status === 401 || res.status === 403) throw new Error("JSearch refused the key. Check JSEARCH_API_KEY in Vercel and that you're subscribed to JSearch's Basic plan on RapidAPI.");
+  if (res.status === 429) throw new Error("This month's free JSearch searches are used up. The search starts again when they renew.");
+  if (!res.ok) throw new Error(`JSearch returned ${res.status} for "${q.label}".`);
+  const body = (await res.json()) as { status?: string; data?: JSearchJob[] | { jobs?: JSearchJob[] } };
+  const jobs = Array.isArray(body.data) ? body.data : body.data?.jobs ?? [];
   return { jobs, headers: res.headers };
 }
 
@@ -183,64 +182,44 @@ async function refineWithAi(leads: Lead[], postings: Map<string, Posting>, p: Se
 
 export type SearchSummary = {
   checked: number; added: number; duplicates: number; applied: number; skipped: number; queries: number; errors: string[];
-  creditsUsed: number; creditsLeft: number | null;
+  searchesLeft: number | null;
 };
 
 export async function runJobSearch(ownerId: string, fetcher: typeof fetch = fetch): Promise<SearchSummary> {
-  if (!fantasticEnabled()) throw new Error("Add FANTASTIC_JOBS_API_KEY in Vercel to turn on the job search.");
+  if (!jsearchEnabled()) throw new Error("Add JSEARCH_API_KEY in Vercel to turn on the job search.");
   const today = todayStr();
-  const [profile, quota, lastRun] = await Promise.all([
+  const [profile, saved] = await Promise.all([
     getSetting(ownerId, PROFILE_KEY, "").then(parseProfile),
     getSetting(ownerId, QUOTA_KEY, "").then(parseQuota),
-    db.routineRun.findFirst({ where: { ownerId, kind: "jobSearch", status: "done" }, orderBy: { startedAt: "desc" }, select: { startedAt: true } }),
   ]);
-  const queries = plannedQueries(profile);
-  const budget = jobsPerRun(quota, today);
-  if (budget < queries.length) {
-    throw new Error(`Fantastic.jobs credits are nearly used up${quota?.resetsOn ? ` until ${quota.resetsOn}` : ""}. The search starts again when they renew.`);
-  }
-
-  // Only jobs indexed since the last search (with an hour of overlap for indexing delay),
-  // and posted within your "posted in the last N days" setting.
-  const week = Date.now() - 7 * 86_400_000;
-  const since = Math.max(week, (lastRun?.startedAt.getTime() ?? 0) - 2 * 3_600_000);
-  const base = {
-    time_frame: "7d",
-    date_created_gte: new Date(since).toISOString().slice(0, 19),
-    date_posted_gte: `${addDays(today, -profile.maxDays)}T00:00:00`,
-  };
+  let quota = currentQuota(saved, today);
+  const budget = searchesPerRun(quota, today);
+  if (budget < 1) throw new Error(`This month's free JSearch searches are used up${quota.resetsOn ? ` until ${quota.resetsOn}` : ""}. The search starts again when they renew.`);
+  const queries = plannedQueries(profile, budget, today);
 
   const postings = new Map<string, Posting>();
   const errors: string[] = [];
-  let creditsUsed = 0;
-  let latest: Quota | null = null;
+  let made = 0;
   for (const q of queries) {
-    const limit = Math.max(1, Math.floor(budget * q.share));
     try {
-      let got;
-      try {
-        got = await search(q, base, limit, fetcher);
-      } catch (e) {
-        // A plan that doesn't allow the 7-day window or a date filter: fall back to the last 24 hours.
-        if (!/couldn't read/.test((e as Error).message)) throw e;
-        got = await search(q, { time_frame: "24h" }, limit, fetcher);
-      }
-      const { jobs, headers } = got;
-      creditsUsed += Number(headers.get("x-api-jobs-this-request") ?? jobs.length) || 0;
-      latest = quotaFrom(headers, today) ?? latest;
-      // Found by both searches: keep the province one, which doesn't have to be remote.
+      const { jobs, headers } = await search(q, fetcher);
+      made++;
+      quota = quotaFrom(headers, { ...quota, remaining: Math.max(0, quota.remaining - 1), checkedOn: today }, today);
+      // Found by both searches: keep the local one, which doesn't have to be remote.
       for (const j of jobs) {
-        const p = fromFantastic(j, q.remote, profile.province);
+        if (!j?.job_id) continue;
+        const p = fromJSearch(j, q.remote);
         if (!postings.has(p.id) || (postings.get(p.id)!.remoteQuery && !p.remoteQuery)) postings.set(p.id, p);
       }
     } catch (e) {
-      errors.push((e as Error).message);
-      if (/refused|credits/.test((e as Error).message)) break; // the next searches would fail the same way
+      const msg = (e as Error).message;
+      errors.push(msg);
+      if (/used up/.test(msg)) quota = { ...quota, remaining: 0, checkedOn: today };
+      if (/refused|used up/.test(msg)) break; // the next searches would fail the same way
     }
   }
-  if (latest) await setSetting(ownerId, QUOTA_KEY, JSON.stringify(latest));
-  if (errors.length && !postings.size && errors.length === queries.length) throw new Error(errors[0]);
-  if (errors.length && /refused/.test(errors[0]) && !postings.size) throw new Error(errors[0]);
+  await setSetting(ownerId, QUOTA_KEY, JSON.stringify(quota));
+  if (errors.length && !made) throw new Error(errors[0]);
 
   const skips: Record<Skip, number> = { noMatch: 0, partTime: 0, contractor: 0, notRemote: 0 };
   const leads: Lead[] = [];
@@ -260,8 +239,10 @@ export async function runJobSearch(ownerId: string, fetcher: typeof fetch = fetc
   ]);
   const seenIds = new Set(known.map((l) => l.externalId));
   const seenKeys = new Set(known.map((l) => leadKey(l.company, l.title)));
+  const oldest = addDays(today, -profile.maxDays);
   let applied = 0;
   const fresh = unique.filter((l) => {
+    if (l.postedOn < oldest) { skips.noMatch++; return false; }
     if (seenIds.has(l.externalId) || seenKeys.has(leadKey(l.company, l.title))) { duplicates++; return false; }
     if (appliedAlready(l, apps)) { applied++; return false; }
     return true;
@@ -274,7 +255,7 @@ export async function runJobSearch(ownerId: string, fetcher: typeof fetch = fetc
 
   return {
     checked: postings.size, added: fresh.length, duplicates, applied,
-    skipped: skips.noMatch + skips.partTime + skips.contractor + skips.notRemote, queries: queries.length, errors: [...new Set(errors)],
-    creditsUsed, creditsLeft: latest?.jobsRemaining ?? null,
+    skipped: skips.noMatch + skips.partTime + skips.contractor + skips.notRemote, queries: made, errors: [...new Set(errors)],
+    searchesLeft: quota.remaining,
   };
 }

@@ -113,8 +113,8 @@ export function LeadsView({ leads, today, tier, demo, source, credits, lastRun, 
       {!source && !demo && (
         <Card className="bg-accent/50 ring-brand/20">
           <CardContent className="text-[13px]">
-            <p className="font-medium">Connect Fantastic.jobs to turn on the daily search</p>
-            <p className="mt-1 text-muted-foreground">Copy your API key from the Fantastic.jobs dashboard (Subscription page), add it in Vercel as <code>FANTASTIC_JOBS_API_KEY</code> (Settings, Environment Variables) and redeploy.</p>
+            <p className="font-medium">Connect JSearch to turn on the daily search</p>
+            <p className="mt-1 text-muted-foreground">Subscribe to JSearch&apos;s free Basic plan on RapidAPI, then add your RapidAPI key in Vercel as <code>JSEARCH_API_KEY</code> (Settings, Environment Variables) and redeploy.</p>
           </CardContent>
         </Card>
       )}
@@ -161,7 +161,7 @@ export function LeadsView({ leads, today, tier, demo, source, credits, lastRun, 
             </Table>
           )}
           <p className="mt-3 text-xs text-muted-foreground">
-            From Fantastic.jobs: LinkedIn plus about 60 company career-page systems.{credits ? ` ${credits.left} of ${credits.limit} job credits left${credits.resetsOn ? ` until ${fmtDate(credits.resetsOn, { month: "short", day: "numeric" })}` : ""}.` : ""} NOC and TEER are a guess from the title and duties; actual eligibility depends on the real duties and the immigration program&apos;s rules.
+            From JSearch (Google for Jobs: LinkedIn, Indeed, Glassdoor and company sites).{credits ? ` ${credits.left} of ${credits.limit} free searches left${credits.resetsOn ? ` until ${fmtDate(credits.resetsOn, { month: "short", day: "numeric" })}` : ""}.` : ""} NOC and TEER are a guess from the title and duties; actual eligibility depends on the real duties and the immigration program&apos;s rules.
           </p>
         </CardContent>
       </Card>

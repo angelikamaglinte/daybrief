@@ -11,7 +11,7 @@ import { CheckinCard, WeeklyReviewCard } from "@/components/routines/results";
 import { db, getSetting } from "@/lib/db";
 import { getWeeklyGoal } from "@/lib/queries";
 import { runRoutineNow } from "@/lib/routine-actions";
-import { fantasticEnabled } from "@/lib/routines/job-search";
+import { jsearchEnabled } from "@/lib/routines/job-search";
 import { PROFILE_KEY, parseProfile } from "@/lib/routines/profile";
 import { ensureRoutines } from "@/lib/routines/run";
 import { ROUTINE_INFO, describeDays, fmtClock, parseDays, type Kind } from "@/lib/routines/schedule";
@@ -54,7 +54,7 @@ export default async function Routines() {
   const lastOf = (k: string) => runs.find((r) => r.kind === k && r.status !== "running");
   const review = runs.find((r) => r.kind === "adminReview" && r.status === "done" && r.data);
   const checkin = runs.find((r) => r.kind === "careerCheckin" && r.status === "done" && r.data);
-  const source = fantasticEnabled();
+  const source = jsearchEnabled();
   const zone = TZ.split("/").pop()!.replace(/_/g, " ");
 
   return (
@@ -78,7 +78,7 @@ export default async function Routines() {
                       <div className="min-w-0">
                         <div className="text-[13.5px] font-medium">{info.name}</div>
                         <div className="text-xs text-muted-foreground">{info.blurb}{info.needsGoogle ? ". Reads Gmail." : "."}</div>
-                        {blocked && <div className="text-xs text-brand-ink dark:text-brand">Needs a Fantastic.jobs key in Vercel to run.</div>}
+                        {blocked && <div className="text-xs text-brand-ink dark:text-brand">Needs a JSearch key in Vercel to run.</div>}
                       </div>
                       <div className="text-[13px]">
                         <div>{describeDays(days)}</div>

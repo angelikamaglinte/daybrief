@@ -1,65 +1,70 @@
-// The Fantastic.jobs side of the job search: mapping a job, the planned searches and the credit budget.
+// The JSearch side of the job search: mapping a job, which searches a run makes, and the monthly budget.
 import { describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/groq", () => ({ groqEnabled: () => false, groqChat: async () => "{}" }));
 
-const { fromFantastic, jobsPerRun, plannedQueries, titleQuery } = await import("@/lib/routines/job-search");
+const { fromJSearch, allQueries, plannedQueries, currentQuota, searchesPerRun } = await import("@/lib/routines/job-search");
 const { parseProfile } = await import("@/lib/routines/profile");
 const { toLead } = await import("@/lib/routines/leads");
 
 const profile = parseProfile("");
-const base = { id: 42, title: "Software Developer", organization: "Northwind Energy", url: "https://example.com/42", date_posted: "2026-12-09T10:00:00" };
+const base = { job_id: "abc", job_title: "Software Developer", employer_name: "Northwind Energy", job_apply_link: "https://example.com/abc", job_posted_at_datetime_utc: "2026-12-09T10:00:00.000Z", job_city: "Calgary", job_state: "Alberta", job_country: "CA" };
 
-describe("fromFantastic", () => {
-  it("turns hourly CAD pay into a yearly salary and reads the work arrangement", () => {
-    const p = fromFantastic({ ...base, ai_salary_currency: "CAD", ai_salary_min_value: 40, ai_salary_max_value: 50, ai_salary_unit_text: "HOUR", ai_work_arrangement: "Hybrid", locations_normalized: ["Calgary, Alberta, Canada"] });
-    expect(p).toMatchObject({ id: "fj:42", salaryMin: 83200, salaryMax: 104000, arrangement: "Hybrid", location: "Calgary, Alberta, Canada", created: "2026-12-09T10:00:00" });
+describe("fromJSearch", () => {
+  it("turns hourly CAD pay into a yearly salary and reads the place and date", () => {
+    const p = fromJSearch({ ...base, job_min_salary: 40, job_max_salary: 50, job_salary_period: "HOUR", job_employment_type: "FULLTIME" });
+    expect(p).toMatchObject({ id: "js:abc", salaryMin: 83200, salaryMax: 104000, location: "Calgary, Alberta", created: "2026-12-09T10:00:00.000Z", contractTime: "full_time" });
   });
   it("treats a salary in another currency as not listed", () => {
-    const p = fromFantastic({ ...base, ai_salary_currency: "USD", ai_salary_value: 120000, ai_salary_unit_text: "YEAR" });
+    const p = fromJSearch({ ...base, job_min_salary: 100000, job_max_salary: 120000, job_salary_currency: "USD" });
     expect([p.salaryMin, p.salaryMax]).toEqual([null, null]);
   });
-  it("uses the source's agency flag, expiry date and employment type", () => {
-    const p = fromFantastic({ ...base, organization: "Acme Talent", org_linkedin_recruitment_agency_derived: false, date_valid_through: "2026-12-31T00:00:00", ai_employment_type: ["TEMPORARY"] });
-    const l = toLead(p, profile);
-    expect(l).toMatchObject({ agency: false, closesOn: "2026-12-31", employment: "Contract" });
+  it("reads contract roles, expiry dates and the posting timestamp", () => {
+    const p = fromJSearch({ ...base, job_posted_at_datetime_utc: null, job_posted_at_timestamp: 1796860800, job_employment_types: ["CONTRACTOR", "FULLTIME"], job_offer_expiration_datetime_utc: "2026-12-31T00:00:00.000Z" });
+    expect(toLead(p, profile)).toMatchObject({ employment: "Contract, full-time", closesOn: "2026-12-31", postedOn: "2026-12-10" });
   });
-  it("skips independent-contractor roles and remote jobs locked to another province", () => {
-    expect(toLead(fromFantastic({ ...base, ai_employment_type: ["CONTRACTOR"] }), profile)).toEqual({ skip: "contractor" });
-    const locked = fromFantastic({ ...base, ai_work_arrangement: "Remote Solely", ai_remote_location_normalized: ["Ontario, Canada"] }, true, "Alberta");
-    expect(toLead(locked, profile)).toEqual({ skip: "notRemote" });
-    const open = fromFantastic({ ...base, ai_work_arrangement: "Remote OK", ai_remote_location_normalized: ["Canada"] }, true, "Alberta");
-    expect(toLead(open, profile)).toMatchObject({ arrangement: "Remote" });
+  it("skips part-time roles and remote jobs based outside Canada", () => {
+    expect(toLead(fromJSearch({ ...base, job_employment_type: "PARTTIME" }), profile)).toEqual({ skip: "partTime" });
+    expect(toLead(fromJSearch({ ...base, job_is_remote: true, job_country: "US" }, true), profile)).toEqual({ skip: "notRemote" });
+    expect(toLead(fromJSearch({ ...base, job_is_remote: true }, true), profile)).toMatchObject({ arrangement: "Remote" });
   });
-  it("drops links that aren't https", () => {
-    expect(fromFantastic({ ...base, url: "javascript:alert(1)" }).url).toBe("");
+  it("uses the Google link when the apply link isn't https", () => {
+    expect(fromJSearch({ ...base, job_apply_link: "http://example.com", job_google_link: "https://www.google.com/search?q=x" }).url).toBe("https://www.google.com/search?q=x");
+    expect(fromJSearch({ ...base, job_apply_link: "javascript:alert(1)" }).url).toBe("");
   });
 });
 
 describe("planned searches", () => {
-  it("builds one Boolean title query with quoted phrases and no stray operators", () => {
-    const q = titleQuery({ ...profile, groups: [{ name: "Dev", tier: 1, titles: [".NET Developer", "QA (Manual) Analyst", "SDET"] }] });
-    expect(q).toBe("'net developer' | 'qa manual analyst' | sdet");
+  it("searches each group in the city, and remote Canada for priorities 1–2", () => {
+    const all = allQueries(profile);
+    expect(all.filter((q) => !q.remote)).toHaveLength(profile.groups.length);
+    expect(all.filter((q) => q.remote).map((q) => q.label)).toEqual(["Priority 1 remote in Canada", "Priority 2 remote in Canada"]);
+    expect(all[0].query).toBe('"Software Developer" OR "Software Engineer" OR "Full-Stack Developer" OR "Full-Stack Engineer" OR "Frontend Developer" in Calgary, Alberta');
   });
-  it("searches the province on LinkedIn and career pages, and remote Canada for priorities 1–2", () => {
-    const qs = plannedQueries(profile);
-    expect(qs.map((q) => [q.endpoint, q.remote])).toEqual([["active-jb", false], ["active-ats", false], ["active-jb", true]]);
-    expect(qs.reduce((n, q) => n + q.share, 0)).toBeCloseTo(1);
-    const tier3 = profile.groups.find((g) => g.tier === 3)!.titles[0].toLowerCase();
-    expect(qs[2].params.title_advanced).not.toContain(tier3);
-    expect(plannedQueries({ ...profile, remoteCanada: false })).toHaveLength(2);
+  it("always runs priority 1, and lets the other groups take turns across days", () => {
+    const a = plannedQueries(profile, 7, "2026-12-10");
+    const b = plannedQueries(profile, 7, "2026-12-11");
+    expect(a).toHaveLength(7);
+    expect(a.slice(0, 4).every((q) => q.daily)).toBe(true);
+    expect(b.slice(0, 4)).toEqual(a.slice(0, 4));
+    expect(b.slice(4)).not.toEqual(a.slice(4));
+    // Over a few days every group gets searched.
+    const seen = new Set([0, 1, 2, 3].flatMap((d) => plannedQueries(profile, 7, `2026-12-1${d}`).map((q) => q.key)));
+    expect(seen.size).toBe(allQueries(profile).length);
   });
 });
 
-describe("credit budget", () => {
-  it("spreads the credits left over the search days until they renew", () => {
-    // 14 days left is about 12 search days: 120 credits gives 10 a run.
-    expect(jobsPerRun({ jobsRemaining: 120, jobsLimit: 500, requestsRemaining: 80, resetsOn: "2026-12-24", checkedOn: "2026-12-10" }, "2026-12-10")).toBe(10);
-    expect(jobsPerRun({ jobsRemaining: 2, jobsLimit: 500, requestsRemaining: 80, resetsOn: "2026-12-24", checkedOn: "2026-12-10" }, "2026-12-10")).toBe(0);
+describe("monthly budget", () => {
+  it("spreads the searches left over the days until they renew", () => {
+    // 14 days left is about 12 search days: 84 searches gives 7 a run.
+    expect(searchesPerRun({ remaining: 84, limit: 200, resetsOn: "2026-12-24", checkedOn: "2026-12-10" }, "2026-12-10")).toBe(7);
+    expect(searchesPerRun({ remaining: 5, limit: 200, resetsOn: "2026-12-24", checkedOn: "2026-12-10" }, "2026-12-10")).toBe(0);
+    expect(searchesPerRun({ remaining: 200, limit: 200, resetsOn: "2026-12-12", checkedOn: "2026-12-10" }, "2026-12-10")).toBe(10);
   });
-  it("starts with a small default, and again once the credits have renewed", () => {
-    expect(jobsPerRun(null, "2026-12-10")).toBe(18);
-    expect(jobsPerRun({ jobsRemaining: 0, jobsLimit: 500, requestsRemaining: 0, resetsOn: "2026-12-05", checkedOn: "2026-12-01" }, "2026-12-10")).toBe(18);
+  it("starts a full month when nothing is saved or the reset date has passed", () => {
+    expect(currentQuota(null, "2026-12-10")).toMatchObject({ remaining: 200, resetsOn: "2027-01-01" });
+    expect(currentQuota({ remaining: 0, limit: 200, resetsOn: "2026-12-05", checkedOn: "2026-12-01" }, "2026-12-10")).toMatchObject({ remaining: 200 });
+    expect(currentQuota({ remaining: 30, limit: 200, resetsOn: "2026-12-20", checkedOn: "2026-12-09" }, "2026-12-10")).toMatchObject({ remaining: 30 });
   });
 });
