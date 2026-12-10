@@ -107,7 +107,7 @@ export function LeadsView({ leads, today, tier, demo, source, credits, lastRun, 
             : "No search has run yet."}
         </span>
         <Link href="/routines" className={pill}>Search profile</Link>
-        <ActionButton action={runRoutineNow.bind(null, "jobSearch")} variant="outline" size="sm" className="h-7" disabled={demo || !source}>Run now</ActionButton>
+        <ActionButton action={runRoutineNow.bind(null, "jobSearch")} variant="outline" size="sm" className="h-7" disabled={demo || !source} pendingLabel="Searching…">Run now</ActionButton>
       </div>
 
       {!source && !demo && (

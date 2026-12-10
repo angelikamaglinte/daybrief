@@ -95,7 +95,7 @@ export default async function Routines() {
                         ) : "Hasn't run yet"}
                       </div>
                       <div className="flex items-center gap-2 sm:justify-end">
-                        <ActionButton action={runRoutineNow.bind(null, r.kind)} variant="outline" size="sm" className="h-7" disabled={viewer.demo || blocked}>
+                        <ActionButton action={runRoutineNow.bind(null, r.kind)} variant="outline" size="sm" className="h-7" disabled={viewer.demo || blocked} pendingLabel="Running…">
                           Run now<span className="sr-only">: {info.name}</span>
                         </ActionButton>
                         <RoutineSwitch kind={r.kind} enabled={r.enabled} name={info.name} disabled={viewer.demo} />

@@ -98,7 +98,7 @@ export function guessNoc(title: string): { noc: string; teer: string; label: str
   return null;
 }
 
-const AGENCY = /\b(recruit\w*|staffing|talent|personnel|placement|search partners|headhunt\w*|robert half|randstad|adecco|hays|manpower|kelly services|procom|teksystems|altis|s\.?i\.? systems|insight global|modis|akkodis|vaco|creative group|jobs? inc)\b/i;
+const AGENCY = /\b(recruit\w*|staffing|talent|personnel|placement|search (?:partners|group|inc|ltd|and|& consulting)|headhunt\w*|robert half|randstad|adecco|hays|manpower|kelly services|procom|teksystems|altis|s\.?i\.? systems|insight global|modis|akkodis|vaco|creative group|jobs? inc)\b/i;
 export const isAgency = (company: string) => AGENCY.test(company);
 
 const CONTRACTOR = /\b(independent contractor|1099|corp[\s-]?to[\s-]?corp|c2c|incorporated contractor|t4a|self[\s-]?employed|own (registered )?business number)\b/i;

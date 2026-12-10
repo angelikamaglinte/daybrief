@@ -81,3 +81,12 @@ describe("duplicates and jobs you applied to", () => {
     expect(appliedAlready({ company: "Northwind Energy", title: "QA Analyst" }, apps)).toBe(false);
   });
 });
+
+describe("agency names", () => {
+  it("treats recruiting firms named '… Search & Consulting' as agencies", async () => {
+    const { isAgency } = await import("@/lib/routines/leads");
+    expect(isAgency("Alquemy Search & Consulting")).toBe(true);
+    expect(isAgency("Calgary Search Group")).toBe(true);
+    expect(isAgency("Plotly")).toBe(false);
+  });
+});
