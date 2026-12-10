@@ -20,7 +20,7 @@ export function PathwayEdit({ p }: { p: P }) {
       <SheetTrigger asChild><Button variant="ghost" size="icon-lg" aria-label={`Edit ${p.name}`}><Pencil className="size-4" /></Button></SheetTrigger>
       <SheetContent className="w-full overflow-y-auto sm:max-w-lg">
         <SheetHeader><SheetTitle>{p.name}</SheetTitle><SheetDescription>Update your status, notes and steps.</SheetDescription></SheetHeader>
-        <ActionForm action={updatePathway} reset={false} onDone={() => setOpen(false)} className="grid gap-4 px-4">
+        <ActionForm action={updatePathway} reset={false} onDone={() => setOpen(false)} className="grid gap-3 px-4">
           <input type="hidden" name="id" value={p.id} />
           <Field label="Status" htmlFor={f("status")}><Choice id={f("status")} name="status" options={PATH_STATUS} defaultValue={p.status} /></Field>
           <Field label="Summary" htmlFor={f("summary")}><TextArea id={f("summary")} name="summary" defaultValue={p.summary ?? ""} /></Field>

@@ -54,7 +54,7 @@ export default async function Tasks({ searchParams }: { searchParams: Promise<{ 
       </Card>
 
       {!all.some((t) => t.repeat !== "none") && (
-        <Card className="mt-4 border-primary/20 bg-accent/60">
+        <Card className="mt-3 bg-accent/50 ring-brand/20">
           <CardHeader>
             <CardTitle>Set up your contractor reminders</CardTitle>
             <CardDescription>Adds “Submit weekly timesheet on QuickBooks” every Friday and a monthly invoice reminder for each client.</CardDescription>
@@ -69,20 +69,20 @@ export default async function Tasks({ searchParams }: { searchParams: Promise<{ 
         </Card>
       )}
 
-      <nav aria-label="Filter tasks" className="my-5 flex gap-2 overflow-x-auto pb-1 [scrollbar-width:none]">
+      <nav aria-label="Filter tasks" className="my-3 flex gap-1 overflow-x-auto pb-1 [scrollbar-width:none]">
         {chips.map((x) => (
           <Link key={x.label} href={x.href} aria-current={x.on ? "page" : undefined}
-            className={cn("inline-flex h-10 shrink-0 items-center rounded-full border px-4 text-sm font-medium transition-colors hover:bg-accent", x.on && "border-primary bg-primary text-primary-foreground hover:bg-primary/90")}>
+            className={cn("inline-flex h-7 shrink-0 items-center rounded-md px-2.5 text-[13px] font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground", x.on && "bg-muted text-foreground")}>
             {x.label}
           </Link>
         ))}
       </nav>
 
       {!groups.length && <Empty>Nothing here. Add a task above.</Empty>}
-      <div className="grid gap-4">
+      <div className="grid gap-3">
         {groups.map((g) => (
           <Card key={g.label}>
-            <CardHeader><CardTitle className={cn("text-lg", g.tone)}>{g.label} <span className="ml-1 text-sm font-normal text-muted-foreground">{g.items.length}</span></CardTitle></CardHeader>
+            <CardHeader><CardTitle className={cn(g.tone)}>{g.label} <span className="ml-1 text-sm font-normal text-muted-foreground">{g.items.length}</span></CardTitle></CardHeader>
             <CardContent>
               <ul className="divide-y">
                 {g.items.map((t) => (

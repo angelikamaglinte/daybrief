@@ -16,7 +16,7 @@ export function StatusSelect({ id, value, label }: { id: string; value: string; 
         if (r.ok) toast.success(r.message); else toast.error(r.message);
       })}
     >
-      <SelectTrigger aria-label={label} className="h-10 w-36 data-[size=default]:h-10"><SelectValue /></SelectTrigger>
+      <SelectTrigger aria-label={label} className="h-8 w-32 text-[13px]"><SelectValue /></SelectTrigger>
       <SelectContent>{STATUSES.map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}</SelectContent>
     </Select>
   );

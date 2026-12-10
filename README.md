@@ -27,6 +27,8 @@ Every morning I checked Gmail, then Calendar, then a notes file of invoices and 
 | **PR** | Target roles (NOC/TEER) and pathway checklists: Canadian Experience Class and the Alberta AAIP streams. Paste in an export from your PR agent to import it. |
 | **Tracking** | Countdowns (PGWP expiry, passport, language test) and a Canadian Experience Class hours calculator. It applies the real rules: 30 h/week cap, 3-year window, no self-employed, student or TEER 4–5 work. |
 
+The sidebar works like Supabase's: expanded, collapsed to icons, or expanding on hover over the page, and it remembers your choice. The avatar menu holds the Light, Dark or System theme and sign-out.
+
 Google access is **read-only**. The app never sends, edits or deletes mail or events.
 
 | | |
@@ -93,7 +95,7 @@ Each card on the Today page is its own Suspense boundary. A slow Gmail call does
 
 - **59 unit and integration tests:** date math in a fixed time zone, repeating-task scheduling, CEC hour rules, Gmail parsing and filtering, job-email classification for each platform, the full Gmail job sync against a fake inbox and a real database, brief templates, validation and demo data.
 - **11 end-to-end tests** run on the demo against a production build. They cover all three briefs, adding and ticking tasks, job analytics, adding an application by hand, fixing one the Gmail reader flagged, PR import, tracking, sign-out from the demo, and the phone layout.
-- **Accessibility:** every page is checked with axe for WCAG 2.2 A/AA in light and dark mode. Other a11y work: a skip link, real headings on every card, labelled controls, 44 px touch targets on phones, and a reduced-motion setting.
+- **Accessibility:** every page is checked with axe for WCAG 2.2 A/AA in light and dark mode. Other a11y work: a skip link, real headings on every card, labelled controls, controls at least 36 px tall on phones (WCAG 2.2 asks for 24 px), and a reduced-motion setting.
 - **CI** runs lint, typecheck, unit tests, build and end-to-end tests against a Postgres service on every push and pull request.
 
 ### Lighthouse

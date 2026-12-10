@@ -40,10 +40,10 @@ export default async function Tracking() {
       title={pgwpDays !== null && pgwpDays >= 0 ? `${pgwpDays} days left on your PGWP` : "Deadlines and PR hours"}
       description="Countdowns for the dates that matter, and your progress toward the 1,560 hours the Canadian Experience Class needs."
     >
-      <div className="grid items-start gap-4 lg:grid-cols-2">
+      <div className="grid items-start gap-3 lg:grid-cols-2">
         <Card>
-          <CardHeader><CardTitle className="text-lg">Key dates</CardTitle></CardHeader>
-          <CardContent className="grid gap-4">
+          <CardHeader><CardTitle>Key dates</CardTitle></CardHeader>
+          <CardContent className="grid gap-3">
             {!dates.length && <Empty>Start with your PGWP expiry date. The rest of your PR timeline works back from it.</Empty>}
             <ul className="divide-y">
               {dates.map((d) => {
@@ -54,7 +54,7 @@ export default async function Tracking() {
                       <p className="font-medium">{d.label}</p>
                       <p className="text-sm text-muted-foreground">{fmtDate(d.date, { month: "long", day: "numeric", year: "numeric" })}</p>
                     </div>
-                    <span className={cn("shrink-0 font-heading text-lg font-semibold tabular-nums", n < 0 ? "text-muted-foreground" : n <= 90 && "text-destructive")}>{n < 0 ? "Passed" : `${n} days`}</span>
+                    <span className={cn("shrink-0 text-[13px] font-medium tabular-nums", n < 0 ? "text-muted-foreground" : n <= 90 && "text-destructive")}>{n < 0 ? "Passed" : `${n} days`}</span>
                     <ActionButton action={deleteKeyDate.bind(null, d.id)} variant="ghost" size="icon-lg" aria-label={`Delete ${d.label}`}><Trash2 className="size-4" /></ActionButton>
                   </li>
                 );
@@ -69,32 +69,32 @@ export default async function Tracking() {
           </CardContent>
         </Card>
 
-        <Card className="border-primary/20 bg-accent/60">
+        <Card className="bg-accent/50 ring-brand/20">
           <CardHeader>
-            <CardTitle className="text-lg">Canadian Experience Class hours</CardTitle>
+            <CardTitle>Canadian Experience Class hours</CardTitle>
             <CardDescription>{cec.pct}% of the way there</CardDescription>
           </CardHeader>
           <CardContent className="grid gap-3">
-            <p className="font-heading text-4xl font-semibold tabular-nums">
-              {cec.total.toLocaleString()}<span className="text-lg font-medium text-muted-foreground"> / {CEC_TARGET.toLocaleString()} hours</span>
+            <p className="font-heading text-[28px] font-semibold leading-tight tabular-nums tracking-tight">
+              {cec.total.toLocaleString()}<span className="text-sm font-normal tracking-normal text-muted-foreground"> of {CEC_TARGET.toLocaleString()} hours</span>
             </p>
             <Progress value={cec.pct} aria-label={`${cec.total} of ${CEC_TARGET} qualifying hours`} />
-            <p>
+            <p className="text-[13.5px]">
               {cec.remaining === 0
                 ? "You have enough qualifying hours."
                 : cec.eta
                   ? `At your current pace you reach 1,560 hours around ${fmtDate(cec.eta, { month: "long", day: "numeric", year: "numeric" })}.`
                   : "Add your current job to see when you'll reach 1,560 hours."}
             </p>
-            <p className="text-sm text-muted-foreground">
+            <p className="text-xs text-muted-foreground">
               Counts paid TEER 0–3 work in Canada in the last 3 years, up to 30 hours a week. Self-employment (including independent contracting) and work done while a full-time student don’t count. Confirm on canada.ca.
             </p>
           </CardContent>
         </Card>
 
         <Card className="lg:col-span-2">
-          <CardHeader><CardTitle className="text-lg">Work history</CardTitle></CardHeader>
-          <CardContent className="grid gap-4">
+          <CardHeader><CardTitle>Work history</CardTitle></CardHeader>
+          <CardContent className="grid gap-3">
             {cec.rows.length > 0 && (
               <Table>
                 <TableHeader>

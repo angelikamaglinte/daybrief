@@ -25,7 +25,7 @@ export function TaskEdit({ task }: { task: T }) {
           <SheetTitle>Edit task</SheetTitle>
           <SheetDescription>Changes save to this task only.</SheetDescription>
         </SheetHeader>
-        <ActionForm action={updateTask} reset={false} onDone={() => setOpen(false)} className="grid gap-4 px-4">
+        <ActionForm action={updateTask} reset={false} onDone={() => setOpen(false)} className="grid gap-3 px-4">
           <input type="hidden" name="id" value={task.id} />
           <Field label="Title" htmlFor={f("title")}><TextInput id={f("title")} name="title" defaultValue={task.title} required /></Field>
           <Field label="Category" htmlFor={f("cat")}><Choice id={f("cat")} name="category" options={CATEGORIES} defaultValue={task.category} /></Field>

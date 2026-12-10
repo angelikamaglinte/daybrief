@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
-import { AlertCircle, BarChart3, Filter, Layers, Mail, MessageSquareReply, Plus, Send, Target, Timer, Trash2, Trophy, type LucideIcon } from "lucide-react";
+import { Mail, Plus, Trash2 } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -18,7 +18,7 @@ import { addApplication, deleteApplication, setWeeklyGoal, updateApplication } f
 import { lastSyncedAt } from "@/lib/job-sync";
 import { getApplications, getWeeklyGoal } from "@/lib/queries";
 import { jobStats, SOURCES, STATUSES } from "@/lib/stats";
-import { fmtDate, relDay, todayStr } from "@/lib/time";
+import { fmtDate, relDay, relDayInline, todayStr } from "@/lib/time";
 import { cn } from "@/lib/utils";
 import { getViewer } from "@/lib/viewer";
 
@@ -26,15 +26,12 @@ export const metadata: Metadata = { title: "Jobs" };
 export const dynamic = "force-dynamic";
 export const maxDuration = 60; // the Gmail sync runs as a server action from this page
 
-function Stat({ icon: Icon, value, label, sub, accent }: { icon: LucideIcon; value: React.ReactNode; label: string; sub?: string; accent?: boolean }) {
+function Stat({ value, label, sub, accent }: { value: React.ReactNode; label: string; sub?: string; accent?: boolean }) {
   return (
-    <div className="flex flex-col gap-4 rounded-[1.5rem] bg-card p-4 shadow-[0_1px_2px_rgb(30_20_10/0.04)] ring-1 ring-black/[0.04] dark:ring-white/[0.06] sm:p-5">
-      <span aria-hidden className={cn("grid size-10 place-items-center rounded-xl bg-foreground text-background", accent && "bg-brand text-white")}><Icon className="size-5" /></span>
-      <div>
-        <p className="font-heading text-3xl font-semibold tabular-nums leading-none tracking-tight sm:text-[2.25rem]">{value}</p>
-        <p className="mt-1.5 text-sm font-medium">{label}</p>
-        {sub && <p className="text-xs text-muted-foreground">{sub}</p>}
-      </div>
+    <div className="flex flex-col-reverse border-border px-4 py-3">
+      {sub && <dd className="text-xs text-muted-foreground">{sub}</dd>}
+      <dt className="text-[13px] font-medium">{label}</dt>
+      <dd className={cn("font-heading text-[28px] font-semibold leading-tight tabular-nums tracking-tight", accent && "text-brand-ink dark:text-brand")}>{value}</dd>
     </div>
   );
 }
@@ -66,29 +63,29 @@ export default async function Jobs({ searchParams }: { searchParams: Promise<{ q
   return (
     <PageShell
       title="Job search"
-      description={`${s.total} applications · ${s.last30} in the last 30 days · ${s.today} today. Read from your Gmail confirmations.`}
+      description={`${s.total} applications, ${s.last30} in the last 30 days and ${s.today} today. Read from your Gmail confirmations.`}
     >
-      <div className="grid gap-4 lg:grid-cols-3">
+      <div className="grid gap-3 lg:grid-cols-3">
         <div className="lg:col-span-3"><GmailSync lastAt={lastAt} demo={viewer.demo} /></div>
 
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:col-span-3 lg:gap-4 xl:grid-cols-5">
-          <Stat icon={Send} value={s.total} label="Applied" sub="Last 6 months" />
-          <Stat icon={Target} value={<>{s.thisWeek}<span className="text-base font-medium text-muted-foreground"> / {goal}</span></>} label="This week" sub={s.thisWeek >= goal ? "Goal reached" : `${goal - s.thisWeek} to go`} accent={s.thisWeek >= goal} />
-          <Stat icon={MessageSquareReply} value={`${s.responseRate}%`} label="Heard back" sub={`${s.replies} replies, rejections included`} />
-          <Stat icon={Trophy} value={`${s.interviewRate}%`} label="Got an interview" sub={`${s.interviews} interview${s.interviews === 1 ? "" : "s"}, ${s.offers} offer${s.offers === 1 ? "" : "s"}`} accent={s.interviews > 0} />
-          <Stat icon={Timer} value={s.avgReplyDays === null ? "–" : `${s.avgReplyDays}d`} label="To first reply" sub="Average wait" />
-        </div>
+        <dl className="grid grid-cols-2 overflow-hidden rounded-xl bg-card ring-1 ring-border sm:grid-cols-3 lg:col-span-3 xl:grid-cols-5 [&>*]:border-b [&>*]:border-r xl:[&>*]:border-b-0 xl:[&>*:last-child]:border-r-0">
+          <Stat value={s.total} label="Applied" sub="Last 6 months" />
+          <Stat value={<>{s.thisWeek}<span className="text-sm font-normal tracking-normal text-muted-foreground"> of {goal}</span></>} label="This week" sub={s.thisWeek >= goal ? "Goal reached" : `${goal - s.thisWeek} to go`} accent={s.thisWeek >= goal} />
+          <Stat value={`${s.responseRate}%`} label="Heard back" sub={`${s.replies} replies, rejections included`} />
+          <Stat value={`${s.interviewRate}%`} label="Got an interview" sub={`${s.interviews} interview${s.interviews === 1 ? "" : "s"}, ${s.offers} offer${s.offers === 1 ? "" : "s"}`} accent={s.interviews > 0} />
+          <Stat value={s.avgReplyDays === null ? "–" : `${s.avgReplyDays}d`} label="To first reply" sub="Average wait" />
+        </dl>
 
         {flagged.length > 0 && (
-          <Card className="bg-accent/70 lg:col-span-3">
-            <CardHead icon={AlertCircle} accent title={`Check ${flagged.length} application${flagged.length === 1 ? "" : "s"}`} desc="The confirmation email didn’t say clearly which company or role. Fix it once and it’s counted right." />
+          <Card className="bg-accent/50 ring-brand/20 lg:col-span-3">
+            <CardHead title={`Check ${flagged.length} application${flagged.length === 1 ? "" : "s"}`} desc="The confirmation email didn’t say clearly which company or role. Fix it once and it’s counted right." />
             <CardContent>
-              <ul className="grid gap-3">
+              <ul className="grid gap-2">
                 {flagged.slice(0, 8).map((a) => (
-                  <li key={a.id} className="grid gap-2 rounded-2xl bg-card p-3 sm:p-4">
-                    <p className="text-sm text-muted-foreground">
-                      {a.source} · applied {relDay(a.appliedOn, today).toLowerCase()}
-                      {a.gmailId && <> · <a href={gmailLink(a.gmailId)} target="_blank" rel="noreferrer" className="font-medium text-brand-ink underline-offset-2 hover:underline">Open the email</a></>}
+                  <li key={a.id} className="grid gap-2 rounded-lg bg-card p-3 ring-1 ring-border">
+                    <p className="text-xs text-muted-foreground">
+                      {a.source}, applied {relDayInline(a.appliedOn, today)}
+                      {a.gmailId && <>. <a href={gmailLink(a.gmailId)} target="_blank" rel="noreferrer" className="font-medium text-brand-ink underline-offset-2 hover:underline">Open the email</a></>}
                     </p>
                     <div className="flex flex-wrap items-end gap-2">
                       <ActionForm action={updateApplication} reset={false} className="grid flex-1 gap-2 sm:grid-cols-[1fr_1fr_10rem_auto] sm:items-end">
@@ -98,32 +95,32 @@ export default async function Jobs({ searchParams }: { searchParams: Promise<{ q
                         <Field label="Platform" htmlFor={`p-${a.id}`}><Choice id={`p-${a.id}`} name="source" options={SOURCES} defaultValue={a.source} /></Field>
                         <SubmitButton>Save</SubmitButton>
                       </ActionForm>
-                      <ActionButton action={deleteApplication.bind(null, a.id)} variant="ghost" size="lg">Not an application</ActionButton>
+                      <ActionButton action={deleteApplication.bind(null, a.id)} variant="ghost" className="h-9 md:h-8">Not an application</ActionButton>
                     </div>
                   </li>
                 ))}
               </ul>
-              {flagged.length > 8 && <p className="mt-3 text-sm text-muted-foreground">{flagged.length - 8} more after these.</p>}
+              {flagged.length > 8 && <p className="mt-2 text-xs text-muted-foreground">{flagged.length - 8} more after these.</p>}
             </CardContent>
           </Card>
         )}
 
         <Card className="lg:col-span-2">
-          <CardHead icon={BarChart3} title="Applications per week" desc="Last 12 weeks" />
+          <CardHead title="Applications per week" desc="Last 12 weeks" />
           <CardContent><ColumnChart label="Applications per week" data={s.weeks.map((w) => ({ label: fmtDate(w.start, { month: "short", day: "numeric" }), count: w.count }))} highlight={11} /></CardContent>
         </Card>
 
         <Card>
-          <CardHead icon={Filter} title="Funnel" desc="How far your applications get" />
+          <CardHead title="Funnel" desc="How far your applications get" />
           <CardContent>
             <ol className="grid gap-3">
               {s.funnel.map((f, i) => (
                 <li key={f.label} className="grid gap-1.5">
                   <div className="flex items-baseline justify-between gap-2 text-sm">
                     <span className="font-medium">{f.label}</span>
-                    <span className="tabular-nums text-muted-foreground"><span className="font-heading text-base font-semibold text-foreground">{f.count}</span>{i > 0 && ` · ${s.total ? Math.round((f.count / s.total) * 100) : 0}%`}</span>
+                    <span className="tabular-nums text-muted-foreground"><span className="font-semibold text-foreground">{f.count}</span>{i > 0 && `, ${s.total ? Math.round((f.count / s.total) * 100) : 0}%`}</span>
                   </div>
-                  <div aria-hidden className="h-3 overflow-hidden rounded-full bg-muted">
+                  <div aria-hidden className="h-1.5 overflow-hidden rounded-full bg-muted">
                     <div className={cn("h-full rounded-full", i === 0 ? "bg-foreground" : "bg-brand")} style={{ width: `${Math.max(f.count ? 3 : 0, (f.count / funnelMax) * 100)}%`, opacity: 1 - i * 0.15 }} />
                   </div>
                 </li>
@@ -133,7 +130,7 @@ export default async function Jobs({ searchParams }: { searchParams: Promise<{ q
         </Card>
 
         <Card className="lg:col-span-2">
-          <CardHead icon={Layers} title="By platform" desc="Where you apply and where you hear back" />
+          <CardHead title="By platform" desc="Where you apply and where you hear back" />
           <CardContent>
             {!s.byPlatform.length ? <Empty>Nothing yet. Applications appear here as they’re read from Gmail.</Empty> : (
               <Table>
@@ -147,7 +144,7 @@ export default async function Jobs({ searchParams }: { searchParams: Promise<{ q
                       <TableCell className="text-right tabular-nums">{p.count}</TableCell>
                       <TableCell>
                         <div className="flex items-center gap-3">
-                          <div aria-hidden className="h-2 flex-1 overflow-hidden rounded-full bg-muted"><div className="h-full rounded-full bg-brand" style={{ width: `${p.replyRate}%` }} /></div>
+                          <div aria-hidden className="h-1.5 flex-1 overflow-hidden rounded-full bg-muted"><div className="h-full rounded-full bg-brand" style={{ width: `${p.replyRate}%` }} /></div>
                           <span className="w-10 text-right text-sm tabular-nums">{p.replyRate}%</span>
                         </div>
                       </TableCell>
@@ -161,18 +158,18 @@ export default async function Jobs({ searchParams }: { searchParams: Promise<{ q
         </Card>
 
         <Card>
-          <CardHead icon={Mail} title="Where they stand" desc="Updated from replies in Gmail" />
+          <CardHead title="Where they stand" desc="Updated from replies in Gmail" />
           <CardContent><RowChart label="Applications by status" data={s.byStatus} /></CardContent>
         </Card>
 
         <Card className="lg:col-span-3">
-          <CardHead icon={Send} title="All applications" desc={`${rows.length} application${rows.length === 1 ? "" : "s"}`} />
-          <CardContent className="grid gap-4">
+          <CardHead title="All applications" desc={`${rows.length} application${rows.length === 1 ? "" : "s"}`} />
+          <CardContent className="grid gap-3">
             <form className="flex flex-wrap items-end gap-2" role="search" aria-label="Filter applications">
               <Field label="Search" htmlFor="f-q" className="min-w-48 flex-1 sm:flex-none"><TextInput id="f-q" name="q" defaultValue={q} placeholder="Company or role" className="sm:w-56" /></Field>
               <Field label="Status" htmlFor="f-status"><Choice id="f-status" name="status" options={[["any", "Any status"], ...STATUSES.map((x) => [x, x] as const)]} defaultValue={status} className="w-40" /></Field>
               <Field label="Platform" htmlFor="f-platform"><Choice id="f-platform" name="platform" options={[["any", "Any platform"], ...platforms.map((x) => [x, x] as const)]} defaultValue={platform} className="w-44" /></Field>
-              <Button type="submit" variant="outline" size="lg" className="h-11">Filter</Button>
+              <Button type="submit" variant="outline" className="h-9 md:h-8">Filter</Button>
             </form>
             {!rows.length ? <Empty>{apps.length ? "No matches." : "No applications yet. They appear here once your confirmation emails are read."}</Empty> : (
               <Table>
@@ -194,11 +191,11 @@ export default async function Jobs({ searchParams }: { searchParams: Promise<{ q
                       <TableCell className="whitespace-nowrap text-sm text-muted-foreground">{a.statusOn && a.statusOn !== a.appliedOn ? relDay(a.statusOn, today) : "–"}</TableCell>
                       <TableCell className="whitespace-nowrap">
                         {a.gmailId && (
-                          <Button asChild variant="ghost" size="icon-lg">
+                          <Button asChild variant="ghost" size="icon">
                             <a href={gmailLink(a.gmailId)} target="_blank" rel="noreferrer" aria-label={`Open the confirmation email for ${a.role} at ${a.company}`}><Mail className="size-4" /></a>
                           </Button>
                         )}
-                        <ActionButton action={deleteApplication.bind(null, a.id)} variant="ghost" size="icon-lg" aria-label={`Delete ${a.role} at ${a.company}`}><Trash2 className="size-4" /></ActionButton>
+                        <ActionButton action={deleteApplication.bind(null, a.id)} variant="ghost" size="icon" aria-label={`Delete ${a.role} at ${a.company}`}><Trash2 className="size-4" /></ActionButton>
                       </TableCell>
                     </TableRow>
                   ))}
@@ -206,7 +203,7 @@ export default async function Jobs({ searchParams }: { searchParams: Promise<{ q
               </Table>
             )}
             {!all && rows.length > PAGE && (
-              <Button asChild variant="outline" size="lg" className="h-11 justify-self-center">
+              <Button asChild variant="outline" className="justify-self-center">
                 <a href={`/jobs?${new URLSearchParams({ q, status, platform, all: "1" })}`}>Show all {rows.length}</a>
               </Button>
             )}
@@ -215,14 +212,14 @@ export default async function Jobs({ searchParams }: { searchParams: Promise<{ q
 
         <Card className="lg:col-span-3">
           <details className="group">
-            <summary className="flex cursor-pointer list-none items-center gap-3 px-(--card-spacing) [&::-webkit-details-marker]:hidden">
-              <span aria-hidden className="grid size-10 shrink-0 place-items-center rounded-xl bg-muted"><Plus className="size-5 transition-transform group-open:rotate-45" /></span>
-              <span>
-                <span className="block font-heading text-[17px] font-semibold">Add one by hand, or change your goal</span>
-                <span className="block text-sm text-muted-foreground">Only for applications that never sent a confirmation email</span>
+            <summary className="flex min-h-7 cursor-pointer list-none items-center gap-2.5 px-(--card-spacing) [&::-webkit-details-marker]:hidden">
+              <span aria-hidden className="grid size-7 shrink-0 place-items-center rounded-md ring-1 ring-border"><Plus className="size-4 transition-transform group-open:rotate-45" /></span>
+              <span className="flex flex-wrap items-baseline gap-x-2">
+                <span className="font-heading text-sm font-semibold">Add one by hand, or change your goal</span>
+                <span className="text-[13px] text-muted-foreground">Only for applications that never sent a confirmation email</span>
               </span>
             </summary>
-            <div className="grid gap-6 px-(--card-spacing) pt-5 lg:grid-cols-[1fr_auto]">
+            <div className="grid gap-5 px-(--card-spacing) pt-4 lg:grid-cols-[1fr_auto]">
               <ActionForm action={addApplication} className="grid gap-3 sm:grid-cols-2">
                 <Field label="Company" htmlFor="a-company"><TextInput id="a-company" name="company" required autoComplete="organization" /></Field>
                 <Field label="Role" htmlFor="a-role"><TextInput id="a-role" name="role" required /></Field>

@@ -36,13 +36,13 @@ export default async function PR() {
 
   return (
     <PageShell title="PR goals" description="Roles that count toward permanent residence, the pathways open to a PGWP holder in Alberta, and your next steps.">
-      <div className="grid items-start gap-4 lg:grid-cols-2">
+      <div className="grid items-start gap-3 lg:grid-cols-2">
         <Card>
           <CardHeader>
-            <CardTitle className="text-lg">Roles that count</CardTitle>
+            <CardTitle>Roles that count</CardTitle>
             <CardDescription>{apps.length} PR-eligible applications logged</CardDescription>
           </CardHeader>
-          <CardContent className="grid gap-4">
+          <CardContent className="grid gap-3">
             {!roles.length && <Empty>No target roles yet. Import them from your PR agent or add one below.</Empty>}
             <ul className="divide-y">
               {roles.map((r) => {
@@ -51,7 +51,7 @@ export default async function PR() {
                   <li key={r.id} className="flex items-start gap-3 py-2.5 first:pt-0">
                     <div className="min-w-0 flex-1">
                       <p className="font-medium leading-snug">{r.title}{r.teer && <Badge variant="secondary" className="ml-2">TEER {r.teer}</Badge>}</p>
-                      <p className="text-sm text-muted-foreground">{r.noc ? `NOC ${r.noc}` : "NOC not set"} · {applied} applied</p>
+                      <p className="text-sm text-muted-foreground">{r.noc ? `NOC ${r.noc}` : "NOC not set"}, {applied} applied</p>
                       {r.notes && <p className="text-sm text-muted-foreground">{r.notes}</p>}
                     </div>
                     <ActionButton action={deleteRole.bind(null, r.id)} variant="ghost" size="icon-lg" aria-label={`Remove ${r.title}`}><Trash2 className="size-4" /></ActionButton>
@@ -69,9 +69,9 @@ export default async function PR() {
           </CardContent>
         </Card>
 
-        <Card className="border-primary/20 bg-accent/60">
+        <Card className="bg-accent/50 ring-brand/20">
           <CardHeader>
-            <CardTitle className="text-lg">Import from your PR agent</CardTitle>
+            <CardTitle>Import from your PR agent</CardTitle>
             <CardDescription>Give your agent this prompt, then paste its answer below.</CardDescription>
           </CardHeader>
           <CardContent className="grid gap-3">
@@ -85,14 +85,14 @@ export default async function PR() {
           </CardContent>
         </Card>
 
-        <section className="grid gap-4 lg:col-span-2" aria-labelledby="pathways">
+        <section className="grid gap-3 lg:col-span-2" aria-labelledby="pathways">
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <h2 id="pathways" className="text-2xl font-semibold">Pathways</h2>
-            {pathways.length < 4 && <ActionButton action={addStarterPathways} variant="outline" size="lg">Add starter pathways</ActionButton>}
+            <h2 id="pathways" className="text-[15px] font-semibold">Pathways</h2>
+            {pathways.length < 4 && <ActionButton action={addStarterPathways} variant="outline">Add starter pathways</ActionButton>}
           </div>
           <Alert><AlertDescription>Starting points only. Rules, draws and caps change often: confirm current requirements on canada.ca and alberta.ca, or with a licensed consultant (RCIC).</AlertDescription></Alert>
           {!pathways.length && <Empty>No pathways yet. Add the starter set (CEC and Alberta AAIP streams) or import yours.</Empty>}
-          <div className="grid items-start gap-4 md:grid-cols-2">
+          <div className="grid items-start gap-3 md:grid-cols-2">
             {pathways.map((p) => {
               const lines = (p.steps ?? "").split("\n");
               const steps = lines.map((l, i) => ({ i, done: l.startsWith("[x] "), text: l.replace(/^\[x\] /, "") })).filter((x) => x.text.trim());
@@ -117,7 +117,7 @@ export default async function PR() {
             })}
           </div>
           <Card>
-            <CardHeader><CardTitle className="text-lg">Add a pathway</CardTitle></CardHeader>
+            <CardHeader><CardTitle>Add a pathway</CardTitle></CardHeader>
             <CardContent>
               <ActionForm action={addPathway} className="grid gap-3 md:grid-cols-2">
                 <Field label="Name" htmlFor="p-name"><TextInput id="p-name" name="name" required /></Field>
@@ -132,7 +132,7 @@ export default async function PR() {
 
         {notes.length > 0 && (
           <Card className="lg:col-span-2">
-            <CardHeader><CardTitle className="text-lg">Notes</CardTitle></CardHeader>
+            <CardHeader><CardTitle>Notes</CardTitle></CardHeader>
             <CardContent>
               <ul className="divide-y">
                 {notes.map((n) => (

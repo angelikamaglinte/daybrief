@@ -7,7 +7,9 @@ import { cn } from "@/lib/utils";
 import { ThemeProvider } from "@/components/theme-provider";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { Toaster } from "@/components/ui/sonner";
+import { cookies } from "next/headers";
 import { DemoBanner, SiteHeader } from "@/components/site-header";
+import { SIDEBAR_COOKIE, parseSidebarMode } from "@/lib/sidebar";
 import { getViewer } from "@/lib/viewer";
 
 const geist = Geist({ subsets: ["latin"], variable: "--font-geist" });
@@ -27,6 +29,7 @@ export const viewport: Viewport = {
 
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
   const viewer = await getViewer();
+  const sidebar = parseSidebarMode((await cookies()).get(SIDEBAR_COOKIE)?.value);
   return (
     <html lang="en" suppressHydrationWarning className={cn(geist.variable, "font-sans antialiased")}>
       <body className={cn("min-h-dvh bg-background text-foreground", viewer && "pb-24 md:pb-0")}>
@@ -37,7 +40,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
             </a>
             {viewer ? (
               <div className="md:flex">
-                <SiteHeader demo={viewer.demo} name={viewer.name} />
+                <SiteHeader demo={viewer.demo} name={viewer.name ?? "You"} initialMode={sidebar} />
                 <div className="min-w-0 flex-1">
                   {viewer.demo && <DemoBanner />}
                   {children}

@@ -3,7 +3,7 @@ import { redirect } from "next/navigation";
 import { getViewer } from "@/lib/viewer";
 import { groqEnabled } from "@/lib/groq";
 import { currentPeriod, fmtDate, todayStr, type Period } from "@/lib/time";
-import { Hero, Kpis, KpiSkeleton } from "@/components/today/hero";
+import { Hero, Kpis, KpiSkeleton, PeriodTabs } from "@/components/today/hero";
 import { SummaryCard } from "@/components/today/summary";
 import { DatesOrDoneCard, DueCard, InboxCard, InterviewsCard, JobSearchCard, ScheduleCard, ScheduleSkeleton, SectionSkeleton } from "@/components/today/sections";
 
@@ -22,31 +22,31 @@ export default async function Today({ searchParams }: { searchParams: Promise<{ 
   const { ownerId } = viewer;
 
   return (
-    <main id="main" key={period} className="mx-auto grid max-w-[1400px] gap-4 px-4 py-4 md:px-6 md:py-6 lg:grid-cols-3">
-      {/* Bento: greeting and numbers on the left, today's timeline in a tall dark card on the right. */}
-      <div className="grid content-start gap-4 lg:col-span-2">
-        <Hero
-          period={period}
-          date={fmtDate(todayStr(), { weekday: "long", month: "long", day: "numeric" })}
-          greeting={`${GREETING[period]}${first ? `, ${first}` : ""}`}
-        />
-        <Suspense fallback={<KpiSkeleton />}>
-          <Kpis ownerId={ownerId} period={period} />
-        </Suspense>
+    <main id="main" key={period} className="mx-auto grid max-w-[1400px] gap-3 px-4 pt-3 pb-8 md:grid-cols-2 md:px-5 lg:grid-cols-3">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2 md:col-span-2 lg:col-span-3">
+        <p className="text-[15px] font-semibold">Today</p>
+        <p className="text-[13px] text-muted-foreground">{fmtDate(todayStr(), { weekday: "long", month: "long", day: "numeric" })}</p>
+        <div className="ml-auto"><PeriodTabs period={period} /></div>
       </div>
-      <div className="lg:relative">
+      {/* Bento: greeting, numbers and brief on the left; today's timeline in a tall dark card on the right. */}
+      <div className="grid content-start gap-3 md:col-span-2">
+        <Hero period={period} greeting={`${GREETING[period]}${first ? `, ${first}` : ""}`}>
+          <Suspense fallback={<KpiSkeleton />}><Kpis ownerId={ownerId} period={period} /></Suspense>
+        </Hero>
+        {(groqEnabled() || viewer.demo) && (
+          <Suspense fallback={<SectionSkeleton title="Your brief" rows={2} />}>
+            <SummaryCard ownerId={ownerId} period={period} demo={viewer.demo} />
+          </Suspense>
+        )}
+      </div>
+      <div className="min-h-[320px] md:col-span-2 lg:col-span-1 lg:relative">
         <Suspense fallback={<ScheduleSkeleton />}><ScheduleCard period={period} /></Suspense>
       </div>
 
-      {(groqEnabled() || viewer.demo) && (
-        <Suspense fallback={<SectionSkeleton title="Your brief" rows={2} />}>
-          <SummaryCard ownerId={ownerId} period={period} demo={viewer.demo} />
-        </Suspense>
-      )}
       <Suspense fallback={<SectionSkeleton title="Needs your reply" />}><InboxCard /></Suspense>
       <Suspense fallback={<SectionSkeleton title="Due" />}><DueCard ownerId={ownerId} period={period} /></Suspense>
       <Suspense fallback={<SectionSkeleton title="Job search" rows={4} />}><JobSearchCard ownerId={ownerId} demo={viewer.demo} /></Suspense>
-      <Suspense fallback={<SectionSkeleton title="Interviews" className="lg:col-span-2" />}><InterviewsCard /></Suspense>
+      <Suspense fallback={<SectionSkeleton title="Interviews" className="md:col-span-2" />}><InterviewsCard /></Suspense>
       <Suspense fallback={<SectionSkeleton title="Key dates" />}><DatesOrDoneCard ownerId={ownerId} period={period} /></Suspense>
     </main>
   );

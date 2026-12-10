@@ -72,3 +72,9 @@ export function relDay(s: string, today = todayStr()) {
   if (n < 7) return fmtDate(s, { weekday: "long" });
   return fmtDate(s);
 }
+
+/** relDay for the middle of a sentence: "today", "yesterday", "3 days ago", but "Friday" keeps its capital. */
+export function relDayInline(s: string, today = todayStr()) {
+  const r = relDay(s, today);
+  return /^(Today|Tomorrow|Yesterday)$|days ago$/.test(r) ? r.toLowerCase() : r;
+}

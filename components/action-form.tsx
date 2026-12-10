@@ -37,7 +37,7 @@ export function ActionForm({
 export function SubmitButton({ children, ...props }: React.ComponentProps<typeof Button>) {
   const { pending } = useFormStatus();
   return (
-    <Button type="submit" size="lg" disabled={pending} {...props} className={cn("h-11 px-4", props.className)}>
+    <Button type="submit" disabled={pending} {...props} className={cn("h-9 md:h-8", props.className)}>
       {pending && <Loader2 className="animate-spin" aria-hidden />}
       {children}
     </Button>

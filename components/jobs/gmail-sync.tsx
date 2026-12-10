@@ -60,12 +60,12 @@ export function GmailSync({ lastAt: initial, demo, compact }: { lastAt: number |
       : error || `Synced from Gmail ${ago(lastAt)}`;
 
   return (
-    <div className={cn("flex flex-wrap items-center gap-x-3 gap-y-1 text-sm", compact ? "" : "rounded-full bg-card px-4 py-2 shadow-sm ring-1 ring-black/[0.04] dark:ring-white/[0.06]")}>
+    <div className={cn("flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px]", compact ? "" : "rounded-lg bg-card px-3 py-1 ring-1 ring-border")}>
       <span aria-hidden className={cn("size-2 shrink-0 rounded-full", error ? "bg-destructive" : busy ? "animate-pulse bg-brand" : "bg-emerald-500")} />
       <span role="status" aria-live="polite" className={cn(error ? "text-destructive" : "text-muted-foreground")}>{label}</span>
       {!demo && (
         <button type="button" onClick={() => run(true)} disabled={busy}
-          className="inline-flex h-8 items-center gap-1.5 rounded-full px-2 font-medium text-foreground hover:bg-muted disabled:opacity-50">
+          className="ml-auto inline-flex h-7 items-center gap-1.5 rounded-md px-2 font-medium text-foreground hover:bg-muted disabled:opacity-50">
           <RefreshCw className={cn("size-3.5", busy && "animate-spin")} aria-hidden />Sync now
         </button>
       )}

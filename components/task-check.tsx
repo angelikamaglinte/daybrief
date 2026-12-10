@@ -24,12 +24,12 @@ export function TaskCheck({ id, title, done }: { id: string; title: string; done
         })
       }
       className={cn(
-        "mt-0.5 grid size-6 shrink-0 place-items-center rounded-full border-2 border-primary transition-colors focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring/50",
-        "relative before:absolute before:-inset-2.5 before:content-['']",
-        optimistic && "bg-primary text-primary-foreground"
+        "mt-px grid size-[18px] shrink-0 place-items-center rounded-full border-[1.5px] border-muted-foreground/60 hover:border-primary transition-colors focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring/50",
+        "relative before:absolute before:-inset-3 before:content-['']",
+        optimistic && "border-primary bg-primary text-primary-foreground"
       )}
     >
-      {optimistic && <Check className="size-3.5" strokeWidth={3} aria-hidden />}
+      {optimistic && <Check className="size-3" strokeWidth={3} aria-hidden />}
     </button>
   );
 }
