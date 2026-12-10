@@ -151,8 +151,8 @@ const similarRole = (a: string, b: string) => {
 const isAts = (from: string) => { const d = domainOf(from); return ATS_DOMAINS.some((a) => d === a || d.endsWith(`.${a}`)); };
 
 /** One step of the sync: list new mail if needed, then read up to BATCH emails. Call again until done. */
-export async function syncStep(ownerId: string, force: boolean): Promise<SyncResult> {
-  const token = await getGoogleAccessToken();
+export async function syncStep(ownerId: string, force: boolean, bgToken?: string): Promise<SyncResult> {
+  const token = bgToken ?? (await getGoogleAccessToken());
   if (!token) return { ok: false, error: "Not connected to Google. Sign out and sign in again." };
   const state = await loadState(ownerId);
   let added = 0, updated = 0;

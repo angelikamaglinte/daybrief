@@ -5,6 +5,7 @@ import { groqEnabled } from "@/lib/groq";
 import { currentPeriod, fmtDate, todayStr, type Period } from "@/lib/time";
 import { Hero, Kpis, KpiSkeleton, PeriodTabs } from "@/components/today/hero";
 import { SummaryCard } from "@/components/today/summary";
+import { RoutineCards } from "@/components/today/routine-cards";
 import { DatesOrDoneCard, DueCard, InboxCard, InterviewsCard, JobSearchCard, ScheduleCard, ScheduleSkeleton, SectionSkeleton } from "@/components/today/sections";
 
 export const dynamic = "force-dynamic";
@@ -48,6 +49,7 @@ export default async function Today({ searchParams }: { searchParams: Promise<{ 
       <Suspense fallback={<SectionSkeleton title="Job search" rows={4} />}><JobSearchCard ownerId={ownerId} demo={viewer.demo} /></Suspense>
       <Suspense fallback={<SectionSkeleton title="Interviews" className="md:col-span-2" />}><InterviewsCard /></Suspense>
       <Suspense fallback={<SectionSkeleton title="Key dates" />}><DatesOrDoneCard ownerId={ownerId} period={period} /></Suspense>
+      <Suspense fallback={null}><RoutineCards ownerId={ownerId} /></Suspense>
     </main>
   );
 }

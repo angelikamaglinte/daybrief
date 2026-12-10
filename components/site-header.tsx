@@ -5,7 +5,7 @@ import { usePathname } from "next/navigation";
 import { signOut } from "next-auth/react";
 import { useTheme } from "next-themes";
 import { DropdownMenu as Menu } from "radix-ui";
-import { Briefcase, CalendarCheck, ListTodo, LogOut, Map, Monitor, Moon, PanelLeft, Sun, Timer } from "lucide-react";
+import { Briefcase, CalendarCheck, CalendarClock, ListTodo, LogOut, Map, Monitor, Moon, PanelLeft, Sun, Timer } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { SIDEBAR_COOKIE, type SidebarMode } from "@/lib/sidebar";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
@@ -18,6 +18,7 @@ const LINKS = [
   { href: "/", label: "Today", icon: CalendarCheck },
   { href: "/tasks", label: "Tasks", icon: ListTodo },
   { href: "/jobs", label: "Jobs", icon: Briefcase },
+  { href: "/routines", label: "Routines", icon: CalendarClock },
   { href: "/pr", label: "PR", icon: Map },
   { href: "/tracking", label: "Tracking", icon: Timer },
 ];
@@ -209,7 +210,7 @@ export function SiteHeader({ demo, name, initialMode }: { demo: boolean; name: s
         <AccountMenu name={name} demo={demo} show={false} side="bottom" />
       </header>
 
-      <nav aria-label="Sections" className="fixed inset-x-3 bottom-3 z-40 mb-[env(safe-area-inset-bottom)] grid grid-cols-5 rounded-2xl bg-foreground p-1 text-background shadow-lg md:hidden">
+      <nav aria-label="Sections" className="fixed inset-x-3 bottom-3 z-40 mb-[env(safe-area-inset-bottom)] grid grid-cols-6 rounded-2xl bg-foreground p-1 text-background shadow-lg md:hidden">
         {LINKS.map(({ href, label: text, icon: Icon }) => {
           const active = path === href;
           return (

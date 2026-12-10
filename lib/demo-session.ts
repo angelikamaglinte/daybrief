@@ -2,6 +2,7 @@ import "server-only";
 import { randomBytes } from "node:crypto";
 import { db, setSetting } from "./db";
 import { demoSeed } from "./demo";
+import { demoRoutines } from "./demo-routines";
 import { todayStr } from "./time";
 
 const DAY_MS = 24 * 3600_000;
@@ -18,6 +19,10 @@ async function deleteOwner(ownerId: string) {
     db.keyDate.deleteMany({ where }),
     db.workPeriod.deleteMany({ where }),
     db.setting.deleteMany({ where }),
+    db.jobLead.deleteMany({ where }),
+    db.routineRun.deleteMany({ where }),
+    db.routine.deleteMany({ where }),
+    db.googleToken.deleteMany({ where }),
     db.demoSession.deleteMany({ where: { id: ownerId } }),
   ]);
 }
@@ -37,6 +42,7 @@ export async function createDemo() {
   const id = `demo_${randomBytes(12).toString("hex")}`;
   const today = todayStr();
   const s = demoSeed(id, today);
+  const r = demoRoutines(id, today, s.apps);
   await db.demoSession.create({ data: { id } });
   await db.$transaction([
     db.task.createMany({ data: s.tasks }),
@@ -45,6 +51,9 @@ export async function createDemo() {
     db.prRole.createMany({ data: s.roles }),
     db.keyDate.createMany({ data: s.keyDates }),
     db.workPeriod.createMany({ data: s.work }),
+    db.jobLead.createMany({ data: r.leads }),
+    db.routine.createMany({ data: r.routines }),
+    db.routineRun.createMany({ data: r.runs }),
   ]);
   await setSetting(id, "weeklyGoal", "10");
   return id;

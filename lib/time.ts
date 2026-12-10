@@ -18,6 +18,11 @@ export function todayStr(d = new Date()) {
   const p = parts(d);
   return `${p.year}-${p.month}-${p.day}`;
 }
+/** "HH:MM" now, in your time zone. */
+export function clockNow(d = new Date()) {
+  const p = parts(d);
+  return `${p.hour}:${p.minute}`;
+}
 export function hourNow() {
   return Number(parts(new Date()).hour);
 }

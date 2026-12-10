@@ -24,6 +24,7 @@ Every morning I checked Gmail, then Calendar, then a notes file of invoices and 
 | **Today** | The brief for this time of day: schedule with interviews flagged, unread mail from real people (newsletters and no-reply senders filtered out), tasks due, job-search progress, upcoming interviews and key dates. An optional AI summary is written by Groq. |
 | **Tasks** | To-dos with categories. A repeating task, like the weekly QuickBooks timesheet or a monthly invoice, moves to its next date when you tick it. |
 | **Jobs** | Job-search analytics built from Gmail, with no forms. It reads application confirmations from LinkedIn, Indeed, Glassdoor, Greenhouse, Lever, Workday, Ashby, iCIMS, SmartRecruiters and company portals, merges duplicates, and updates each status from replies (rejection, assessment, interview, offer). Shows reply and interview rates, days to first reply, a funnel, results by platform and the last 12 weeks. Emails it can't read clearly are flagged to fix in one step. |
+| **Routines** | Scheduled jobs that replaced my ChatGPT scheduled tasks. A **daily job search** (Mon–Sat, 8 a.m.) queries Adzuna for each role group in an editable search profile, then scores each posting: priority tier, a possible NOC code and TEER, salary against my floor, direct employer or agency, and skills in the description. Postings with no listed salary or an unclear PR fit go in a separate "Check these" list instead of being dropped; jobs I already applied to and duplicates are left out. A **weekly admin review** (Sat, Sun, Mon) sorts the week's Gmail into categories and lists threads still waiting on a reply, each one click from becoming a task. A **Sunday career check-in** counts the week against my goal, lists follow-ups due and writes three priorities. Each routine can be run now, turned off or rescheduled. |
 | **PR** | Target roles (NOC/TEER) and pathway checklists: Canadian Experience Class and the Alberta AAIP streams. Paste in an export from your PR agent to import it. |
 | **Tracking** | Countdowns (PGWP expiry, passport, language test) and a Canadian Experience Class hours calculator. It applies the real rules: 30 h/week cap, 3-year window, no self-employed, student or TEER 4–5 work. |
 
@@ -35,6 +36,7 @@ Google access is **read-only**. The app never sends, edits or deletes mail or ev
 | --- | --- |
 | ![Evening brief, dark mode](docs/today-evening-dark.png) | ![Jobs](docs/jobs.png) |
 | ![PR](docs/pr.png) | ![Tracking](docs/tracking.png) |
+| ![Job leads from the daily search](docs/leads.png) | ![Routines](docs/routines.png) |
 
 <p align="center"><img src="docs/phone-afternoon.png" alt="Afternoon brief on a phone" width="320"></p>
 
@@ -77,7 +79,11 @@ Each card on the Today page is its own Suspense boundary. A slow Gmail call does
 
 **Neon for the database.** It's plain Postgres that sleeps when idle and wakes on the next request. A portfolio demo can sit untouched for weeks and still load for the next visitor, without anyone restoring a paused project by hand.
 
-**Google tokens never reach the browser.** They live only in Auth.js's encrypted, httpOnly cookie. The `session` callback strips them out, so `useSession()` can't leak them, and server code reads them through a `server-only` module.
+**Google tokens never reach the browser.** They live in Auth.js's encrypted, httpOnly cookie. The `session` callback strips them out, so `useSession()` can't leak them, and server code reads them through a `server-only` module. For routines to read Gmail while I'm signed out, the refresh token is also stored in Postgres, encrypted with AES-256-GCM under a key derived from `AUTH_SECRET` (so a database copy alone can't use it). One switch on the Routines page turns that off and deletes it.
+
+**Scheduling on the Hobby plan.** Vercel Cron calls `/api/cron` twice a day with a secret header, and the endpoint runs whatever routines are due. Each routine claims its day with a conditional update, so two overlapping ticks can't run it twice. Hobby crons can fire anywhere within their hour, so opening the app also runs anything that's due and missed. That keeps the schedule editable to any day and time without paying for minute-level cron.
+
+**Adzuna instead of scraping.** LinkedIn and Glassdoor have no public job-search API and forbid scraping. Adzuna's API covers Canada with salary and posting dates, which is enough to filter and rank. The NOC/TEER label is shown as a guess (from the title, or from the duties when Groq is on), because real eligibility depends on the duties.
 
 **Read-only scopes.** `gmail.readonly` and `calendar.readonly` are enough to build a brief. Asking for less makes the consent screen less alarming and lowers the risk if something goes wrong.
 
@@ -93,8 +99,8 @@ Each card on the Today page is its own Suspense boundary. A slow Gmail call does
 
 ## Quality
 
-- **62 unit and integration tests:** date math in a fixed time zone, repeating-task scheduling, CEC hour rules, Gmail parsing and filtering, job-email classification for each platform, the full Gmail job sync against a fake inbox and a real database, brief templates, validation and demo data.
-- **11 end-to-end tests** run on the demo against a production build. They cover all three briefs, adding and ticking tasks, job analytics, adding an application by hand, fixing one the Gmail reader flagged, PR import, tracking, sign-out from the demo, and the phone layout.
+- **85 unit and integration tests:** routine scheduling and its once-a-day claim, lead scoring (role groups, NOC guesses, salary and PR checks, agencies, duplicates), the job search against a fake Adzuna, the weekly review against a fake Gmail, refresh-token encryption, date math in a fixed time zone, repeating-task scheduling, CEC hour rules, Gmail parsing and filtering, job-email classification for each platform, the full Gmail job sync against a fake inbox and a real database, brief templates, validation and demo data.
+- **14 end-to-end tests** run on the demo against a production build. They cover all three briefs, adding and ticking tasks, job analytics, adding an application by hand, fixing one the Gmail reader flagged, saving a lead and marking it applied, routines and the search profile, the cron endpoint refusing calls without its secret, PR import, tracking, sign-out from the demo, and the phone layout.
 - **Accessibility:** every page is checked with axe for WCAG 2.2 A/AA in light and dark mode. Other a11y work: a skip link, real headings on every card, labelled controls, controls at least 36 px tall on phones (WCAG 2.2 asks for 24 px), and a reduced-motion setting.
 - **CI** runs lint, typecheck, unit tests, build and end-to-end tests against a Postgres service on every push and pull request.
 
@@ -136,6 +142,8 @@ Copy `.env.example` to `.env` and fill it in. Add the same values in Vercel → 
 | `ALLOWED_EMAIL` | recommended | Only this Google account can sign in with Google. If it's empty, any account can sign in, each with its own separate data |
 | `TIME_ZONE` | no | Defaults to `America/Edmonton` |
 | `GROQ_API_KEY`, `GROQ_MODEL` | no | Turns on AI briefs and plain-text PR import |
+| `ADZUNA_APP_ID`, `ADZUNA_APP_KEY` | for the job search | Free key from developer.adzuna.com |
+| `CRON_SECRET` | for routines on schedule | Any long random string (`openssl rand -base64 32`). Vercel Cron sends it with each call |
 
 ### 4. Develop and test
 ```bash
@@ -158,5 +166,5 @@ Vercel Analytics and Speed Insights load only on Vercel, so local runs send noth
 - **Calendar write-back:** turn an interview email into a calendar event with one click.
 - **Invoice amounts and totals:** track what's been billed and paid per contractor project.
 - **Job pipeline board:** drag applications between statuses, with time-in-stage analytics.
-- **Background job sync:** a Vercel Cron job that reads Gmail even when the app isn't open (needs the Google app published, so refresh tokens don't expire after 7 days).
+- **Publish the Google app:** in Testing mode Google refresh tokens expire after 7 days, so Gmail-based routines need a fresh sign-in each week until the OAuth app is published.
 - **Offline-first PWA:** cache the last brief so it opens instantly on the phone.

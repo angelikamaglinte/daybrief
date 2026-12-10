@@ -102,11 +102,48 @@ test("tracking: PGWP countdown, CEC hours and adding a date", async ({ page }) =
   await expectAccessible(page);
 });
 
+test("leads: save a lead, then mark it applied and it moves to Applications", async ({ page }) => {
+  await startDemo(page);
+  await page.goto("/jobs?tab=leads");
+  await expect(page.getByText("Check these")).toBeVisible();
+  const row = page.getByRole("row", { name: /QA Analyst/ });
+  await row.getByRole("button", { name: /^Save QA Analyst/ }).click();
+  await expect(page.getByText("Saved", { exact: true }).first()).toBeVisible();
+  await page.getByRole("link", { name: /^Saved \(2\)/ }).click();
+  await page.getByRole("row", { name: /QA Analyst/ }).getByRole("button", { name: /^Applied QA Analyst/ }).click();
+  await expect(page.getByText("Logged QA Analyst at Chinook Logistics")).toBeVisible();
+  await page.goto("/jobs?q=Chinook");
+  await expect(page.getByRole("cell", { name: "Chinook Logistics", exact: true })).toBeVisible();
+  await expectAccessible(page);
+});
+
+test("routines: the schedule, past results and the search profile", async ({ page }) => {
+  await startDemo(page);
+  await page.goto("/routines");
+  await expect(page.getByText("Daily job search").first()).toBeVisible();
+  await expect(page.getByText("Mon–Sat")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Still waiting on you · 3" })).toBeVisible();
+  await expect(page.getByRole("button", { name: /^Run now/ }).first()).toBeDisabled(); // routines don't run in the demo
+  await page.getByRole("button", { name: /^Add task ?: Confirm Thursday interview/ }).click();
+  await expect(page.getByText("Task added")).toBeVisible();
+  await page.getByLabel("Minimum salary").fill("70000");
+  await page.getByRole("button", { name: "Save search profile" }).click();
+  await expect(page.getByText("Search profile saved")).toBeVisible();
+  await page.reload();
+  await expect(page.getByLabel("Minimum salary")).toHaveValue("70000");
+  await expectAccessible(page);
+});
+
+test("the scheduler endpoint refuses calls without the cron secret", async ({ request }) => {
+  expect((await request.get("/api/cron")).status()).toBe(401);
+  expect((await request.get("/api/cron", { headers: { authorization: "Bearer wrong" } })).status()).toBe(401);
+});
+
 test.describe("dark mode", () => {
   test.use({ colorScheme: "dark" });
   test("every page is accessible in dark mode", async ({ page }) => {
   await startDemo(page);
-  for (const path of ["/?p=morning", "/?p=afternoon", "/?p=evening", "/tasks", "/jobs", "/pr", "/tracking"]) {
+  for (const path of ["/?p=morning", "/?p=afternoon", "/?p=evening", "/tasks", "/jobs", "/jobs?tab=leads", "/routines", "/pr", "/tracking"]) {
     await page.goto(path);
     await expectAccessible(page);
   }

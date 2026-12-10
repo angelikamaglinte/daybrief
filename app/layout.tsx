@@ -11,6 +11,7 @@ import { cookies } from "next/headers";
 import { DemoBanner, SiteHeader } from "@/components/site-header";
 import { SIDEBAR_COOKIE, parseSidebarMode } from "@/lib/sidebar";
 import { getViewer } from "@/lib/viewer";
+import { RoutineKicker } from "@/components/routine-kicker";
 
 const geist = Geist({ subsets: ["latin"], variable: "--font-geist" });
 
@@ -45,6 +46,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
                   {viewer.demo && <DemoBanner />}
                   {children}
                 </div>
+                {!viewer.demo && <RoutineKicker />}
               </div>
             ) : children}
             <Toaster position="bottom-center" mobileOffset={{ bottom: 88 }} />

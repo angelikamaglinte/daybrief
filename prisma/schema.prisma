@@ -148,3 +148,72 @@ model DemoSession {
   id        String   @id
   createdAt DateTime @default(now())
 }
+
+// Your Google refresh token, encrypted (AES-256-GCM with a key derived from AUTH_SECRET),
+// so routines can read Gmail on schedule while you're signed out. Delete it on the Routines page.
+model GoogleToken {
+  ownerId   String   @id
+  enc       String
+  updatedAt DateTime @updatedAt
+}
+
+// A scheduled routine: what used to be a ChatGPT scheduled task.
+model Routine {
+  id        String    @id @default(cuid())
+  ownerId   String
+  kind      String    // jobSearch | adminReview | careerCheckin
+  enabled   Boolean   @default(true)
+  days      String    // weekdays it runs, 0 = Sunday, e.g. "1,2,3,4,5,6"
+  time      String    // "HH:MM" in your time zone
+  lastRunOn String?   // YYYY-MM-DD of the last scheduled run
+  createdAt DateTime  @default(now())
+
+  @@unique([ownerId, kind])
+}
+
+model RoutineRun {
+  id         String    @id @default(cuid())
+  ownerId    String
+  kind       String
+  trigger    String    @default("schedule") // schedule | manual
+  status     String    @default("running")  // running | done | failed | signin
+  summary    String    @default("")
+  data       String?   // JSON result (weekly review, check-in)
+  startedAt  DateTime  @default(now())
+  finishedAt DateTime?
+
+  @@index([ownerId, kind, startedAt])
+}
+
+// A posting found by the daily job search.
+model JobLead {
+  id         String   @id @default(cuid())
+  ownerId    String
+  externalId String   // e.g. "adzuna:123"
+  title      String
+  company    String
+  location   String
+  arrangement String? // Remote | Hybrid | Onsite
+  salaryMin  Int?
+  salaryMax  Int?
+  salaryNote String?  // "Not listed", "Estimate", "Below your floor"
+  employment String?  // "Permanent, full-time"
+  postedOn   String
+  closesOn   String?
+  url        String
+  agency     Boolean  @default(false)
+  tier       Int      @default(3)
+  groupName  String   @default("")
+  noc        String?
+  teer       String?
+  nocNote    String?
+  fit        Int      @default(0) // 0-100
+  fitNote    String?
+  review     Boolean  @default(false) // "Check these": salary not listed or PR fit unclear
+  status     String   @default("new") // new | saved | dismissed | applied
+  foundOn    String
+  createdAt  DateTime @default(now())
+
+  @@unique([ownerId, externalId])
+  @@index([ownerId, status, foundOn])
+}

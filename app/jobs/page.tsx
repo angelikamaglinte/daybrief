@@ -21,6 +21,10 @@ import { jobStats, SOURCES, STATUSES } from "@/lib/stats";
 import { fmtDate, relDay, relDayInline, todayStr } from "@/lib/time";
 import { cn } from "@/lib/utils";
 import { getViewer } from "@/lib/viewer";
+import { db } from "@/lib/db";
+import { SegmentTabs } from "@/components/segment-tabs";
+import { LeadsView } from "@/components/jobs/leads";
+import { adzunaEnabled } from "@/lib/routines/job-search";
 
 export const metadata: Metadata = { title: "Jobs" };
 export const dynamic = "force-dynamic";
@@ -38,16 +42,19 @@ function Stat({ value, label, sub, accent }: { value: React.ReactNode; label: st
 
 const gmailLink = (id: string) => `https://mail.google.com/mail/u/0/#all/${id}`;
 
-export default async function Jobs({ searchParams }: { searchParams: Promise<{ q?: string; status?: string; platform?: string; all?: string }> }) {
+export default async function Jobs({ searchParams }: { searchParams: Promise<{ q?: string; status?: string; platform?: string; all?: string; tab?: string; tier?: string }> }) {
   const viewer = await getViewer();
   if (!viewer) redirect("/signin");
-  const { q = "", status = "any", platform = "any", all } = await searchParams;
+  const { q = "", status = "any", platform = "any", all, tab, tier = "all" } = await searchParams;
+  const leadsTab = tab === "leads";
   const PAGE = 20;
   const today = todayStr();
-  const [apps, goal, lastAt] = await Promise.all([
+  const [apps, goal, lastAt, leads, lastRun] = await Promise.all([
     getApplications(viewer.ownerId),
     getWeeklyGoal(viewer.ownerId),
     viewer.demo ? Promise.resolve(null) : lastSyncedAt(viewer.ownerId),
+    db.jobLead.findMany({ where: { ownerId: viewer.ownerId, status: { in: ["new", "saved"] } }, take: 300, orderBy: { foundOn: "desc" } }),
+    db.routineRun.findFirst({ where: { ownerId: viewer.ownerId, kind: "jobSearch", status: { not: "running" } }, orderBy: { startedAt: "desc" } }),
   ]);
   const s = jobStats(apps, today);
   const flagged = apps.filter((a) => a.needsCheck);
@@ -59,12 +66,35 @@ export default async function Jobs({ searchParams }: { searchParams: Promise<{ q
     (!needle || `${a.company} ${a.role} ${a.notes ?? ""}`.toLowerCase().includes(needle))
   );
   const funnelMax = Math.max(1, s.funnel[0].count);
+  const newToday = leads.filter((l) => l.status === "new" && l.foundOn === today).length;
+  const tabs = (
+    <div className="mb-3">
+      <SegmentTabs label="Jobs views" items={[
+        { href: "/jobs", label: "Applications", current: !leadsTab },
+        { href: "/jobs?tab=leads", label: <>Leads{newToday > 0 && <span className="text-muted-foreground">· {newToday} new</span>}</>, current: leadsTab },
+      ]} />
+    </div>
+  );
+
+  if (leadsTab) {
+    return (
+      <PageShell title="Job search" description="Postings the daily search found for your search profile. Save the ones you like, mark them applied when you do.">
+        {tabs}
+        <LeadsView
+          leads={leads} today={today} tier={tier} demo={viewer.demo} adzuna={adzunaEnabled()}
+          lastRun={lastRun ? { at: lastRun.finishedAt ?? lastRun.startedAt, summary: lastRun.summary, status: lastRun.status } : null}
+          appliedThisWeek={s.thisWeek} goal={goal}
+        />
+      </PageShell>
+    );
+  }
 
   return (
     <PageShell
       title="Job search"
       description={`${s.total} applications, ${s.last30} in the last 30 days and ${s.today} today. Read from your Gmail confirmations.`}
     >
+      {tabs}
       <div className="grid gap-3 lg:grid-cols-3">
         <div className="lg:col-span-3"><GmailSync lastAt={lastAt} demo={viewer.demo} /></div>
 
