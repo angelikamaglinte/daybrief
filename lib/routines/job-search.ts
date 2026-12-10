@@ -89,43 +89,68 @@ export function fromJSearch(j: JSearchJob, remoteQuery = false): Posting {
 
 export type Query = { key: string; label: string; query: string; remote: boolean; daily: boolean };
 
-const dayNumber = (today: string) => Math.max(0, diffDays("2026-01-01", today));
-const pick = <T,>(list: T[], day: number) => list[day % list.length];
+/** Where each search left off: the next title for each group, and whose turn it is among the others. */
+export type Rotation = Record<string, number>;
+export const ROTATION_KEY = "jobSearchRotation";
+
+export function parseRotation(raw: string): Rotation {
+  try {
+    const r = JSON.parse(raw) as Rotation;
+    return r && typeof r === "object" && !Array.isArray(r) ? r : {};
+  } catch {
+    return {};
+  }
+}
+
+const pick = <T,>(list: T[], n: number) => list[(Math.max(0, Math.floor(n)) || 0) % list.length];
 
 /**
- * Every search the profile calls for on a given day. Each is one plain title, like
- * "Software Developer jobs in Calgary, Alberta" (Google for Jobs also returns related titles),
- * and each group moves on to its next title the next day, so every title gets its turn.
- * Priority-1 groups run daily; the rest take turns.
+ * Every search the profile calls for, each one plain title like "Software Developer jobs in
+ * Calgary, Alberta" (Google for Jobs also returns related titles). Each group searches the
+ * title after the one it searched last time, so every title gets its turn, none skipped.
+ * Priority-1 groups run every time; the rest take turns.
  */
-export function allQueries(p: SearchProfile, today = "2026-01-01"): Query[] {
-  const day = dayNumber(today);
+export function allQueries(p: SearchProfile, rotation: Rotation = {}): Query[] {
   const place = [p.city, p.province].filter(Boolean).join(", ");
   const out: Query[] = [];
   const byTier = (t: number) => p.groups.filter((g) => g.tier === t && g.titles.length);
   for (const tier of [1, 2, 3]) {
     if (place) for (const g of byTier(tier)) {
-      const title = pick(g.titles, day);
-      out.push({ key: `${g.name}|local`, label: `${title} in ${p.city || p.province}`, query: `${title} jobs in ${place}`, remote: false, daily: tier === 1 });
+      const key = `${g.name}|local`;
+      const title = pick(g.titles, rotation[key] ?? 0);
+      out.push({ key, label: `${title} in ${p.city || p.province}`, query: `${title} jobs in ${place}`, remote: false, daily: tier === 1 });
     }
-    // Remote: one search per tier, rotating through all of that tier's titles.
+    // Remote: one search per tier, going through all of that tier's titles.
     if (p.remoteCanada && tier <= 2 && byTier(tier).length) {
-      const title = pick(byTier(tier).flatMap((g) => g.titles), day);
-      out.push({ key: `tier${tier}|remote`, label: `${title}, remote in Canada`, query: `${title} remote jobs in Canada`, remote: true, daily: tier === 1 });
+      const key = `tier${tier}|remote`;
+      const title = pick(byTier(tier).flatMap((g) => g.titles), rotation[key] ?? 0);
+      out.push({ key, label: `${title}, remote in Canada`, query: `${title} remote jobs in Canada`, remote: true, daily: tier === 1 });
     }
   }
   return out;
 }
 
-/** The searches for one run: the daily ones first, then the others in turn by day, up to the budget. */
-export function plannedQueries(p: SearchProfile, budget: number, today: string): Query[] {
-  const all = allQueries(p, today);
+const POOL = "_turn";
+
+/** The searches for one run: the priority-1 ones, then the others whose turn it is, up to the budget. */
+export function plannedQueries(p: SearchProfile, budget: number, rotation: Rotation = {}): Query[] {
+  const all = allQueries(p, rotation);
   const daily = all.filter((q) => q.daily).slice(0, budget);
   const pool = all.filter((q) => !q.daily);
   const slots = Math.min(pool.length, budget - daily.length);
   if (slots <= 0) return daily;
-  const start = (dayNumber(today) * slots) % pool.length;
+  const start = (rotation[POOL] ?? 0) % pool.length;
   return [...daily, ...Array.from({ length: slots }, (_, i) => pool[(start + i) % pool.length])];
+}
+
+/** After a run: each searched group moves to its next title, and the turn passes on. */
+export function advanceRotation(p: SearchProfile, rotation: Rotation, searched: Query[]): Rotation {
+  const next: Rotation = { ...rotation };
+  for (const q of searched) next[q.key] = (next[q.key] ?? 0) + 1;
+  const poolSize = allQueries(p, rotation).filter((q) => !q.daily).length;
+  const turns = searched.filter((q) => !q.daily).length;
+  if (poolSize) next[POOL] = ((next[POOL] ?? 0) + turns) % poolSize;
+  return next;
 }
 
 export type Quota = { remaining: number; limit: number; resetsOn: string | null; checkedOn: string };
@@ -236,14 +261,15 @@ export type SearchSummary = {
 export async function runJobSearch(ownerId: string, fetcher: typeof fetch = fetch): Promise<SearchSummary> {
   if (!jsearchEnabled()) throw new Error("Add JSEARCH_API_KEY in Vercel to turn on the job search.");
   const today = todayStr();
-  const [profile, saved] = await Promise.all([
+  const [profile, saved, rotation] = await Promise.all([
     getSetting(ownerId, PROFILE_KEY, "").then(parseProfile),
     getSetting(ownerId, QUOTA_KEY, "").then(parseQuota),
+    getSetting(ownerId, ROTATION_KEY, "").then(parseRotation),
   ]);
   let quota = currentQuota(saved, today);
   const budget = searchesPerRun(quota, today);
   if (budget < 1) throw new Error(`This month's free JSearch searches are used up${quota.resetsOn ? ` until ${quota.resetsOn}` : ""}. The search starts again when they renew.`);
-  const queries = plannedQueries(profile, budget, today);
+  const queries = plannedQueries(profile, budget, rotation);
 
   const postings = new Map<string, Posting>();
   const errors: string[] = [];
@@ -269,6 +295,9 @@ export async function runJobSearch(ownerId: string, fetcher: typeof fetch = fetc
     }
   });
   await setSetting(ownerId, QUOTA_KEY, JSON.stringify(quota));
+  // Searches that answered move on; one that failed tries the same title next time.
+  const answered = queries.filter((_, i) => results[i].status === "fulfilled");
+  await setSetting(ownerId, ROTATION_KEY, JSON.stringify(advanceRotation(profile, rotation, answered)));
   if (errors.length && !made) throw new Error(errors[0]);
 
   const skips: Record<Skip, number> = { noMatch: 0, partTime: 0, contractor: 0, notRemote: 0 };

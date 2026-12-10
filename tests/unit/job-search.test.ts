@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/groq", () => ({ groqEnabled: () => false, groqChat: async () => "{}" }));
 
-const { fromJSearch, salaryFromText, allQueries, plannedQueries, currentQuota, searchesPerRun } = await import("@/lib/routines/job-search");
+const { fromJSearch, salaryFromText, allQueries, plannedQueries, advanceRotation, currentQuota, searchesPerRun } = await import("@/lib/routines/job-search");
 const { parseProfile } = await import("@/lib/routines/profile");
 const { toLead } = await import("@/lib/routines/leads");
 
@@ -60,30 +60,48 @@ describe("real JSearch v5 postings", () => {
 
 describe("planned searches", () => {
   it("searches each group in the city with one plain title, and remote Canada for priorities 1–2", () => {
-    const all = allQueries(profile, "2026-01-01");
+    const all = allQueries(profile);
     expect(all.filter((q) => !q.remote)).toHaveLength(profile.groups.length);
     expect(all.filter((q) => q.remote)).toHaveLength(2);
     expect(all[0].query).toBe("Software Developer jobs in Calgary, Alberta");
     expect(all.find((q) => q.key === "tier1|remote")!.query).toBe("Software Developer remote jobs in Canada");
     expect(all.every((q) => !q.query.includes(" OR "))).toBe(true);
   });
-  it("moves each group to its next title every day, so every title gets searched", () => {
-    expect(allQueries(profile, "2026-01-02")[0].query).toBe("Software Engineer jobs in Calgary, Alberta");
+
+  // Simulates a month of runs, each searching what was planned and moving the rotation on.
+  const simulate = (runs: number, budget = 6) => {
+    let rotation = {};
+    const searched: string[] = [];
+    for (let i = 0; i < runs; i++) {
+      const qs = plannedQueries(profile, budget, rotation);
+      searched.push(...qs.map((q) => q.query));
+      rotation = advanceRotation(profile, rotation, qs);
+    }
+    return searched;
+  };
+
+  it("searches each group's next title every time it runs, skipping none", () => {
     const dev = profile.groups[0];
-    const seen = new Set(Array.from({ length: dev.titles.length }, (_, d) => allQueries(profile, `2026-01-${String(d + 1).padStart(2, "0")}`)[0].label));
-    expect(seen.size).toBe(dev.titles.length);
+    const local = simulate(dev.titles.length).filter((q) => q.endsWith("jobs in Calgary, Alberta") && dev.titles.some((t) => q === `${t} jobs in Calgary, Alberta`));
+    expect(local).toEqual(dev.titles.map((t) => `${t} jobs in Calgary, Alberta`));
   });
-  it("always runs priority 1, and lets the other groups take turns across days", () => {
-    const a = plannedQueries(profile, 7, "2026-12-10");
-    const b = plannedQueries(profile, 7, "2026-12-11");
+  it("covers every title of every group, priority 1 most often", () => {
+    const searched = new Set(simulate(60).filter((q) => q.includes("in Calgary")).map((q) => q.replace(/ jobs in Calgary, Alberta$/, "")));
+    for (const g of profile.groups) for (const t of g.titles) expect(searched.has(t), t).toBe(true);
+  });
+  it("always runs priority 1, and the other groups take turns", () => {
+    const a = plannedQueries(profile, 7);
     expect(a).toHaveLength(7);
     expect(a.slice(0, 4).every((q) => q.daily)).toBe(true);
-    const keys = (qs: { key: string }[]) => qs.map((q) => q.key);
-    expect(keys(b.slice(0, 4))).toEqual(keys(a.slice(0, 4)));
-    expect(keys(b.slice(4))).not.toEqual(keys(a.slice(4)));
-    // Over a few days every group gets searched.
-    const seen = new Set([0, 1, 2, 3].flatMap((d) => plannedQueries(profile, 7, `2026-12-1${d}`).map((q) => q.key)));
-    expect(seen.size).toBe(allQueries(profile).length);
+    const b = plannedQueries(profile, 7, advanceRotation(profile, {}, a));
+    expect(b.slice(0, 4).map((q) => q.key)).toEqual(a.slice(0, 4).map((q) => q.key));
+    expect(b.slice(4).map((q) => q.key)).not.toEqual(a.slice(4).map((q) => q.key));
+    expect(b[0].query).toBe("Software Engineer jobs in Calgary, Alberta");
+  });
+  it("tries the same title again when its search failed", () => {
+    const a = plannedQueries(profile, 6);
+    const next = plannedQueries(profile, 6, advanceRotation(profile, {}, a.slice(1)));
+    expect(next[0].query).toBe(a[0].query);
   });
 });
 
