@@ -137,8 +137,9 @@ function quotaFrom(h: Headers, fallback: Quota, today: string): Quota {
 }
 
 async function search(q: Query, fetcher: typeof fetch) {
-  const params = new URLSearchParams({ query: q.query, page: "1", num_pages: "1", country: "ca", date_posted: "3days" });
-  if (q.remote) { params.set("work_from_home", "true"); params.set("remote_jobs_only", "true"); }
+  // JSearch v5 parameters. One page (up to 10 jobs) costs one search.
+  const params = new URLSearchParams({ query: q.query, num_pages: "1", country: "ca", date_posted: "3days" });
+  if (q.remote) params.set("work_from_home", "true");
   const res = await fetcher(`${API}?${params}`, {
     headers: { "X-RapidAPI-Key": process.env.JSEARCH_API_KEY ?? "", "X-RapidAPI-Host": HOST },
     cache: "no-store",
