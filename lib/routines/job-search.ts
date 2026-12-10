@@ -86,19 +86,29 @@ export function fromJSearch(j: JSearchJob, remoteQuery = false): Posting {
 
 export type Query = { key: string; label: string; query: string; remote: boolean; daily: boolean };
 
-const orTitles = (titles: string[]) => titles.map((t) => `"${t.replace(/"/g, "")}"`).join(" OR ");
+const dayNumber = (today: string) => Math.max(0, diffDays("2026-01-01", today));
+const pick = <T,>(list: T[], day: number) => list[day % list.length];
 
-/** Every search the profile calls for. Priority-1 groups run daily; the rest take turns. */
-export function allQueries(p: SearchProfile): Query[] {
+/**
+ * Every search the profile calls for on a given day. Each is one plain title, like
+ * "Software Developer jobs in Calgary, Alberta" (Google for Jobs also returns related titles),
+ * and each group moves on to its next title the next day, so every title gets its turn.
+ * Priority-1 groups run daily; the rest take turns.
+ */
+export function allQueries(p: SearchProfile, today = "2026-01-01"): Query[] {
+  const day = dayNumber(today);
   const place = [p.city, p.province].filter(Boolean).join(", ");
   const out: Query[] = [];
   const byTier = (t: number) => p.groups.filter((g) => g.tier === t && g.titles.length);
   for (const tier of [1, 2, 3]) {
-    if (place) for (const g of byTier(tier)) out.push({ key: `${g.name}|local`, label: `${g.name} in ${p.city || p.province}`, query: `${orTitles(g.titles.slice(0, 5))} in ${place}`, remote: false, daily: tier === 1 });
-    // Remote: one search per tier, with each group's main titles.
+    if (place) for (const g of byTier(tier)) {
+      const title = pick(g.titles, day);
+      out.push({ key: `${g.name}|local`, label: `${title} in ${p.city || p.province}`, query: `${title} jobs in ${place}`, remote: false, daily: tier === 1 });
+    }
+    // Remote: one search per tier, rotating through all of that tier's titles.
     if (p.remoteCanada && tier <= 2 && byTier(tier).length) {
-      const titles = byTier(tier).flatMap((g) => g.titles.slice(0, tier === 1 ? 2 : 1)).slice(0, 8);
-      out.push({ key: `tier${tier}|remote`, label: `Priority ${tier} remote in Canada`, query: `${orTitles(titles)} remote in Canada`, remote: true, daily: tier === 1 });
+      const title = pick(byTier(tier).flatMap((g) => g.titles), day);
+      out.push({ key: `tier${tier}|remote`, label: `${title}, remote in Canada`, query: `${title} remote jobs in Canada`, remote: true, daily: tier === 1 });
     }
   }
   return out;
@@ -106,12 +116,12 @@ export function allQueries(p: SearchProfile): Query[] {
 
 /** The searches for one run: the daily ones first, then the others in turn by day, up to the budget. */
 export function plannedQueries(p: SearchProfile, budget: number, today: string): Query[] {
-  const all = allQueries(p);
+  const all = allQueries(p, today);
   const daily = all.filter((q) => q.daily).slice(0, budget);
   const pool = all.filter((q) => !q.daily);
   const slots = Math.min(pool.length, budget - daily.length);
   if (slots <= 0) return daily;
-  const start = (Math.max(0, diffDays("2026-01-01", today)) * slots) % pool.length;
+  const start = (dayNumber(today) * slots) % pool.length;
   return [...daily, ...Array.from({ length: slots }, (_, i) => pool[(start + i) % pool.length])];
 }
 

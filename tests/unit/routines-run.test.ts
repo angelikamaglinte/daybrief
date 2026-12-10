@@ -84,8 +84,8 @@ describe("daily job search", () => {
     expect(calls[0].url).toContain("https://jsearch.p.rapidapi.com/search?");
     expect(calls.every((c) => c.key === "test-key" && c.host === "jsearch.p.rapidapi.com")).toBe(true);
     const first = new URL(calls[0].url).searchParams;
-    expect(first.get("query")).toContain('"Software Developer" OR');
-    expect(first.get("query")).toContain("in Calgary, Alberta");
+    expect(first.get("query")).toMatch(/ jobs in Calgary, Alberta$/);
+    expect(first.get("query")).not.toContain(" OR ");
     expect(first.get("country")).toBe("ca");
     expect(first.get("num_pages")).toBe("1");
     const leads = await db.jobLead.findMany({ where: { ownerId: owner }, orderBy: { title: "asc" } });

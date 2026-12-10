@@ -59,19 +59,28 @@ describe("real JSearch v5 postings", () => {
 });
 
 describe("planned searches", () => {
-  it("searches each group in the city, and remote Canada for priorities 1–2", () => {
-    const all = allQueries(profile);
+  it("searches each group in the city with one plain title, and remote Canada for priorities 1–2", () => {
+    const all = allQueries(profile, "2026-01-01");
     expect(all.filter((q) => !q.remote)).toHaveLength(profile.groups.length);
-    expect(all.filter((q) => q.remote).map((q) => q.label)).toEqual(["Priority 1 remote in Canada", "Priority 2 remote in Canada"]);
-    expect(all[0].query).toBe('"Software Developer" OR "Software Engineer" OR "Full-Stack Developer" OR "Full-Stack Engineer" OR "Frontend Developer" in Calgary, Alberta');
+    expect(all.filter((q) => q.remote)).toHaveLength(2);
+    expect(all[0].query).toBe("Software Developer jobs in Calgary, Alberta");
+    expect(all.find((q) => q.key === "tier1|remote")!.query).toBe("Software Developer remote jobs in Canada");
+    expect(all.every((q) => !q.query.includes(" OR "))).toBe(true);
+  });
+  it("moves each group to its next title every day, so every title gets searched", () => {
+    expect(allQueries(profile, "2026-01-02")[0].query).toBe("Software Engineer jobs in Calgary, Alberta");
+    const dev = profile.groups[0];
+    const seen = new Set(Array.from({ length: dev.titles.length }, (_, d) => allQueries(profile, `2026-01-${String(d + 1).padStart(2, "0")}`)[0].label));
+    expect(seen.size).toBe(dev.titles.length);
   });
   it("always runs priority 1, and lets the other groups take turns across days", () => {
     const a = plannedQueries(profile, 7, "2026-12-10");
     const b = plannedQueries(profile, 7, "2026-12-11");
     expect(a).toHaveLength(7);
     expect(a.slice(0, 4).every((q) => q.daily)).toBe(true);
-    expect(b.slice(0, 4)).toEqual(a.slice(0, 4));
-    expect(b.slice(4)).not.toEqual(a.slice(4));
+    const keys = (qs: { key: string }[]) => qs.map((q) => q.key);
+    expect(keys(b.slice(0, 4))).toEqual(keys(a.slice(0, 4)));
+    expect(keys(b.slice(4))).not.toEqual(keys(a.slice(4)));
     // Over a few days every group gets searched.
     const seen = new Set([0, 1, 2, 3].flatMap((d) => plannedQueries(profile, 7, `2026-12-1${d}`).map((q) => q.key)));
     expect(seen.size).toBe(allQueries(profile).length);
