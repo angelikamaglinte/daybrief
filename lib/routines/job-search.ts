@@ -10,7 +10,7 @@ import { appliedAlready, dedupe, leadKey, toLead, type Lead, type Posting, type 
 // keeps the ones that fit. The free plan allows 200 searches a month, so a run makes about 7:
 // your priority-1 groups every day, and the other groups in turn.
 
-const API = "https://jsearch.p.rapidapi.com/search";
+const API = "https://jsearch.p.rapidapi.com/search-v2"; // the v5 search endpoint
 const HOST = "jsearch.p.rapidapi.com";
 export const QUOTA_KEY = "jobSearchQuota";
 export const jsearchEnabled = () => !!process.env.JSEARCH_API_KEY;

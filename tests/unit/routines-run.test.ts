@@ -81,7 +81,7 @@ describe("daily job search", () => {
     const s = await runJobSearch(owner, fakeJSearch);
     expect(calls.length).toBe(s.queries);
     expect(s.queries).toBeGreaterThanOrEqual(4);
-    expect(calls[0].url).toContain("https://jsearch.p.rapidapi.com/search?");
+    expect(calls[0].url).toContain("https://jsearch.p.rapidapi.com/search-v2?");
     expect(calls.every((c) => c.key === "test-key" && c.host === "jsearch.p.rapidapi.com")).toBe(true);
     const first = new URL(calls[0].url).searchParams;
     expect(first.get("query")).toMatch(/ jobs in Calgary, Alberta$/);
