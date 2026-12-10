@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/groq", () => ({ groqEnabled: () => false, groqChat: async () => "{}" }));
 
-const { fromJSearch, allQueries, plannedQueries, currentQuota, searchesPerRun } = await import("@/lib/routines/job-search");
+const { fromJSearch, salaryFromText, allQueries, plannedQueries, currentQuota, searchesPerRun } = await import("@/lib/routines/job-search");
 const { parseProfile } = await import("@/lib/routines/profile");
 const { toLead } = await import("@/lib/routines/leads");
 
@@ -32,6 +32,29 @@ describe("fromJSearch", () => {
   it("uses the Google link when the apply link isn't https", () => {
     expect(fromJSearch({ ...base, job_apply_link: "http://example.com", job_google_link: "https://www.google.com/search?q=x" }).url).toBe("https://www.google.com/search?q=x");
     expect(fromJSearch({ ...base, job_apply_link: "javascript:alert(1)" }).url).toBe("");
+  });
+});
+
+describe("real JSearch v5 postings", () => {
+  // Trimmed from a real response: salary and date fields are often empty but written in the description.
+  it("reads a salary range written in the description", () => {
+    expect(salaryFromText("The salary range for this role is 78,000 CAD - 122,850 CAD . The salary range")).toEqual({ min: 78000, max: 122850 });
+    expect(salaryFromText("Salary: $96,000 - 108,000 Annually")).toEqual({ min: 96000, max: 108000 });
+    expect(salaryFromText("Pay: $90k–$110k plus bonus")).toEqual({ min: 90000, max: 110000 });
+    expect(salaryFromText("$28 - $32 per hour")).toBeNull();
+    expect(salaryFromText("up to $15,000 annually (USD in the US)")).toBeNull();
+    expect(salaryFromText("Base pay $120,000 - $150,000 USD")).toBeNull();
+  });
+  it("uses job_uid as the id, and the date written in the description when the field is empty", () => {
+    const p = fromJSearch({
+      job_id: "U1UtZlJwQ3o5c1hUS1JwdUFBQUFBQT09OmM1MGRmZmEy", job_uid: "SU-fRpCz9sXTKRpuAAAAAA==", job_title: "Software Engineer", employer_name: "RTX",
+      job_publisher: "RTX Careers - RTX Corporation", job_employment_types: [], job_apply_link: "https://careers.rtx.com/global/en/job/01834348/Software-Engineer",
+      job_description: "Date Posted:\n2026-04-02\n\nCountry:\nCanada\n\nThe salary range for this role is 78,000 CAD - 122,850 CAD .",
+      job_is_remote: false, job_posted_at_timestamp: null, job_posted_at_datetime_utc: null, job_location: "Calgary, AB, Canada", job_city: "Calgary", job_state: "Alberta", job_country: "CA",
+      job_min_salary: null, job_max_salary: null, job_salary_period: null, job_highlights: {},
+    });
+    expect(p).toMatchObject({ id: "js:SU-fRpCz9sXTKRpuAAAAAA==", created: "2026-04-02", salaryMin: 78000, salaryMax: 122850, location: "Calgary, Alberta" });
+    expect(toLead(p, profile)).toMatchObject({ postedOn: "2026-04-02", salaryNote: null });
   });
 });
 

@@ -19,7 +19,7 @@ const MAX_PER_RUN = 10;
 
 /** The fields of a JSearch job that the search uses. */
 export type JSearchJob = {
-  job_id: string; job_title?: string; employer_name?: string | null; job_publisher?: string | null;
+  job_id: string; job_uid?: string | null; job_title?: string; employer_name?: string | null; job_publisher?: string | null;
   job_apply_link?: string | null; job_google_link?: string | null; job_description?: string | null;
   job_is_remote?: boolean | null; job_posted_at_datetime_utc?: string | null; job_posted_at_timestamp?: number | null;
   job_city?: string | null; job_state?: string | null; job_country?: string | null; job_location?: string | null;
@@ -30,6 +30,24 @@ export type JSearchJob = {
 };
 
 const PER_YEAR: Record<string, number> = { HOUR: 2080, DAY: 260, WEEK: 52, MONTH: 12, YEAR: 1 };
+
+/** A yearly salary range written in the description ("$96,000 - 108,000", "78,000 CAD - 122,850 CAD", "$90k–$110k"). */
+export function salaryFromText(text: string): { min: number; max: number } | null {
+  if (/\b(USD|US\$)/.test(text) && !/\bCAD\b/.test(text)) return null;
+  const amount = String.raw`\$?\s?(\d{2,3}(?:,\d{3})|\d{2,3}\s?[kK])(?:\.\d{2})?\s?(?:CAD)?`;
+  const m = text.match(new RegExp(`${amount}\\s?(?:-|–|—|to)\\s?${amount}`));
+  if (!m) return null;
+  const value = (s: string) => (/k$/i.test(s.trim()) ? Number(s.replace(/[^\d]/g, "")) * 1000 : Number(s.replace(/[^\d]/g, "")));
+  const min = value(m[1]);
+  const max = value(m[2]);
+  // Only plausible yearly pay; hourly ranges and other numbers are ignored.
+  if (min < 20_000 || max > 500_000 || max < min) return null;
+  return { min, max };
+}
+
+/** "Date Posted: 2026-04-02" in the description, when the date field is empty. */
+const postedFromText = (text: string) => text.match(/date posted:?\s*(\d{4}-\d{2}-\d{2})/i)?.[1] ?? null;
+
 const https = (u?: string | null) => (u && /^https:\/\//.test(u) ? u : "");
 
 export function fromJSearch(j: JSearchJob, remoteQuery = false): Posting {
@@ -43,17 +61,19 @@ export function fromJSearch(j: JSearchJob, remoteQuery = false): Posting {
   const arrangement = j.job_is_remote ? (country && country !== "CA" && country !== "CANADA" ? "Remote (outside Canada)" : "Remote") : null;
   const place = [j.job_city, j.job_state].filter(Boolean).join(", ") || j.job_location || "";
   const highlights = [...(j.job_highlights?.Qualifications ?? []), ...(j.job_highlights?.Responsibilities ?? [])].join("\n");
-  const posted = j.job_posted_at_datetime_utc || (j.job_posted_at_timestamp ? new Date(j.job_posted_at_timestamp * 1000).toISOString() : "");
+  const text = j.job_description ?? "";
+  const posted = j.job_posted_at_datetime_utc || (j.job_posted_at_timestamp ? new Date(j.job_posted_at_timestamp * 1000).toISOString() : "") || postedFromText(text) || "";
+  const written = j.job_min_salary || j.job_max_salary ? null : cad ? salaryFromText(text) : null;
   return {
-    id: `js:${j.job_id}`,
+    id: `js:${j.job_uid || j.job_id}`, // job_uid stays the same across searches; job_id doesn't
     title: (j.job_title ?? "").trim(),
     company: (j.employer_name ?? "").trim(),
     location: place || (arrangement === "Remote" ? "Remote, Canada" : ""),
     description: `${(j.job_description ?? "").slice(0, 5000)}\n${highlights}`.trim(),
     created: posted || new Date().toISOString(),
     url: https(j.job_apply_link) || https(j.job_google_link), // only https links are ever shown
-    salaryMin: yearly(j.job_min_salary),
-    salaryMax: yearly(j.job_max_salary),
+    salaryMin: yearly(j.job_min_salary) ?? written?.min ?? null,
+    salaryMax: yearly(j.job_max_salary) ?? written?.max ?? null,
     salaryPredicted: false,
     contractType: types.includes("CONTRACTOR") ? "contract" : null,
     contractTime: types.includes("FULLTIME") ? "full_time" : types.includes("PARTTIME") ? "part_time" : null,
@@ -208,7 +228,7 @@ export async function runJobSearch(ownerId: string, fetcher: typeof fetch = fetc
       quota = quotaFrom(headers, { ...quota, remaining: Math.max(0, quota.remaining - 1), checkedOn: today }, today);
       // Found by both searches: keep the local one, which doesn't have to be remote.
       for (const j of jobs) {
-        if (!j?.job_id) continue;
+        if (!j?.job_id && !j?.job_uid) continue;
         const p = fromJSearch(j, q.remote);
         if (!postings.has(p.id) || (postings.get(p.id)!.remoteQuery && !p.remoteQuery)) postings.set(p.id, p);
       }
