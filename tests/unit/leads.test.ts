@@ -4,7 +4,7 @@ import { DEFAULT_GROUPS, parseProfile } from "@/lib/routines/profile";
 
 const profile = parseProfile("");
 const post = (o: Partial<Posting>): Posting => ({
-  id: "adzuna:1", title: "Software Developer", company: "Northwind Energy", location: "Calgary, Alberta", description: "",
+  id: "fj:1", title: "Software Developer", company: "Northwind Energy", location: "Calgary, Alberta", description: "",
   created: "2026-12-09T15:00:00Z", url: "https://example.com", salaryMin: 85000, salaryMax: 100000, contractType: "permanent", contractTime: "full_time", ...o,
 });
 const lead = (p: Partial<Posting>) => toLead(post(p), profile) as Lead;
@@ -69,11 +69,11 @@ describe("turning a posting into a lead", () => {
 
 describe("duplicates and jobs you applied to", () => {
   it("keeps one lead per job, preferring the direct employer", () => {
-    const a = { ...lead({ id: "adzuna:1" }), agency: true };
-    const b = lead({ id: "adzuna:2", title: "Sr. Software Developer" });
+    const a = { ...lead({ id: "fj:1" }), agency: true };
+    const b = lead({ id: "fj:2", title: "Sr. Software Developer" });
     const out = dedupe([a, b]);
     expect(out).toHaveLength(1);
-    expect(out[0].externalId).toBe("adzuna:2");
+    expect(out[0].externalId).toBe("fj:2");
   });
   it("spots a job you already applied to, give or take Senior", () => {
     const apps = [{ company: "Northwind Energy Inc.", role: "Senior Software Developer" }];

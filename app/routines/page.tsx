@@ -11,7 +11,7 @@ import { CheckinCard, WeeklyReviewCard } from "@/components/routines/results";
 import { db, getSetting } from "@/lib/db";
 import { getWeeklyGoal } from "@/lib/queries";
 import { runRoutineNow } from "@/lib/routine-actions";
-import { adzunaEnabled } from "@/lib/routines/job-search";
+import { fantasticEnabled } from "@/lib/routines/job-search";
 import { PROFILE_KEY, parseProfile } from "@/lib/routines/profile";
 import { ensureRoutines } from "@/lib/routines/run";
 import { ROUTINE_INFO, describeDays, fmtClock, parseDays, type Kind } from "@/lib/routines/schedule";
@@ -54,7 +54,7 @@ export default async function Routines() {
   const lastOf = (k: string) => runs.find((r) => r.kind === k && r.status !== "running");
   const review = runs.find((r) => r.kind === "adminReview" && r.status === "done" && r.data);
   const checkin = runs.find((r) => r.kind === "careerCheckin" && r.status === "done" && r.data);
-  const adzuna = adzunaEnabled();
+  const source = fantasticEnabled();
   const zone = TZ.split("/").pop()!.replace(/_/g, " ");
 
   return (
@@ -72,13 +72,13 @@ export default async function Routines() {
                   const info = ROUTINE_INFO[r.kind as Kind];
                   const last = lastOf(r.kind);
                   const days = parseDays(r.days);
-                  const blocked = r.kind === "jobSearch" && !adzuna && !viewer.demo;
+                  const blocked = r.kind === "jobSearch" && !source && !viewer.demo;
                   return (
                     <li key={r.id} className="grid gap-x-4 gap-y-2 border-t py-3 first:border-t-0 first:pt-0 sm:grid-cols-[minmax(0,1fr)_9rem_11rem_auto]">
                       <div className="min-w-0">
                         <div className="text-[13.5px] font-medium">{info.name}</div>
                         <div className="text-xs text-muted-foreground">{info.blurb}{info.needsGoogle ? ". Reads Gmail." : "."}</div>
-                        {blocked && <div className="text-xs text-brand-ink dark:text-brand">Needs an Adzuna key in Vercel to run.</div>}
+                        {blocked && <div className="text-xs text-brand-ink dark:text-brand">Needs a Fantastic.jobs key in Vercel to run.</div>}
                       </div>
                       <div className="text-[13px]">
                         <div>{describeDays(days)}</div>

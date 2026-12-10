@@ -77,11 +77,11 @@ function Row({ l, today }: { l: JobLead; today: string }) {
 }
 
 export type LeadsProps = {
-  leads: JobLead[]; today: string; tier: string; demo: boolean; adzuna: boolean;
+  leads: JobLead[]; today: string; tier: string; demo: boolean; source: boolean; credits?: { left: number; limit: number; resetsOn: string | null } | null;
   lastRun: { at: Date; summary: string; status: string } | null; appliedThisWeek: number; goal: number;
 };
 
-export function LeadsView({ leads, today, tier, demo, adzuna, lastRun, appliedThisWeek, goal }: LeadsProps) {
+export function LeadsView({ leads, today, tier, demo, source, credits, lastRun, appliedThisWeek, goal }: LeadsProps) {
   const active = leads.filter((l) => l.status === "new" || l.status === "saved");
   const saved = active.filter((l) => l.status === "saved");
   const shown = (tier === "saved" ? saved : active.filter((l) => tier === "all" || String(l.tier) === tier))
@@ -107,14 +107,14 @@ export function LeadsView({ leads, today, tier, demo, adzuna, lastRun, appliedTh
             : "No search has run yet."}
         </span>
         <Link href="/routines" className={pill}>Search profile</Link>
-        <ActionButton action={runRoutineNow.bind(null, "jobSearch")} variant="outline" size="sm" className="h-7" disabled={demo || !adzuna}>Run now</ActionButton>
+        <ActionButton action={runRoutineNow.bind(null, "jobSearch")} variant="outline" size="sm" className="h-7" disabled={demo || !source}>Run now</ActionButton>
       </div>
 
-      {!adzuna && !demo && (
+      {!source && !demo && (
         <Card className="bg-accent/50 ring-brand/20">
           <CardContent className="text-[13px]">
-            <p className="font-medium">Connect Adzuna to turn on the daily search</p>
-            <p className="mt-1 text-muted-foreground">Get a free key at developer.adzuna.com, then add <code>ADZUNA_APP_ID</code> and <code>ADZUNA_APP_KEY</code> in Vercel (Settings, Environment Variables) and redeploy.</p>
+            <p className="font-medium">Connect Fantastic.jobs to turn on the daily search</p>
+            <p className="mt-1 text-muted-foreground">Copy your API key from the Fantastic.jobs dashboard (Subscription page), add it in Vercel as <code>FANTASTIC_JOBS_API_KEY</code> (Settings, Environment Variables) and redeploy.</p>
           </CardContent>
         </Card>
       )}
@@ -161,7 +161,7 @@ export function LeadsView({ leads, today, tier, demo, adzuna, lastRun, appliedTh
             </Table>
           )}
           <p className="mt-3 text-xs text-muted-foreground">
-            From Adzuna (LinkedIn and Glassdoor have no public API). NOC and TEER are a guess from the title and duties; actual eligibility depends on the real duties and the immigration program&apos;s rules.
+            From Fantastic.jobs: LinkedIn plus about 60 company career-page systems.{credits ? ` ${credits.left} of ${credits.limit} job credits left${credits.resetsOn ? ` until ${fmtDate(credits.resetsOn, { month: "short", day: "numeric" })}` : ""}.` : ""} NOC and TEER are a guess from the title and duties; actual eligibility depends on the real duties and the immigration program&apos;s rules.
           </p>
         </CardContent>
       </Card>

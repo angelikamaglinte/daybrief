@@ -4,7 +4,7 @@ import { normCompany, sameCompany } from "../job-mail";
 import { skillList, type RoleGroup, type SearchProfile } from "./profile";
 
 export type Posting = {
-  id: string; // "adzuna:123"
+  id: string; // "fj:123"
   title: string;
   company: string;
   location: string;
@@ -17,6 +17,10 @@ export type Posting = {
   contractType?: string | null; // permanent | contract
   contractTime?: string | null; // full_time | part_time
   remoteQuery?: boolean; // found by the remote-in-Canada search
+  arrangement?: string | null; // Remote | Hybrid | Onsite, when the source says
+  contractor?: boolean; // the source marks it as an independent-contractor role
+  agency?: boolean | null; // the source knows whether the employer is a recruiting agency
+  closesOn?: string | null; // YYYY-MM-DD, when the source gives an expiry date
 };
 
 export type Lead = {
@@ -128,16 +132,16 @@ export function toLead(p: Posting, profile: SearchProfile): Lead | { skip: Skip 
   if (!m) return { skip: "noMatch" };
   if (p.contractTime === "part_time") return { skip: "partTime" };
   const text = `${p.title}\n${p.description}`;
-  if (profile.excludeContractors && CONTRACTOR.test(text)) return { skip: "contractor" };
-  const arrangement = arrangementOf(text, false);
+  if (profile.excludeContractors && (p.contractor || CONTRACTOR.test(text))) return { skip: "contractor" };
+  const arrangement = p.arrangement ?? arrangementOf(text, false);
   if (p.remoteQuery && arrangement !== "Remote") return { skip: "notRemote" };
   if (!profile.allowTemporary && p.contractType === "contract") return { skip: "partTime" };
 
   const postedOn = p.created.slice(0, 10);
-  const agency = isAgency(p.company);
+  const agency = p.agency ?? isAgency(p.company);
   const noc = guessNoc(p.title);
 
-  // Salary: Adzuna estimates salaries that aren't listed; treat those as not listed.
+  // Salary: an estimate (not written in the posting) counts as not listed.
   const listed = !p.salaryPredicted && (p.salaryMin || p.salaryMax);
   const top = p.salaryMax || p.salaryMin || 0;
   let salaryNote: string | null = null;
@@ -173,7 +177,7 @@ export function toLead(p: Posting, profile: SearchProfile): Lead | { skip: Skip 
     salaryNote,
     employment,
     postedOn,
-    closesOn: closingDate(p.description, postedOn),
+    closesOn: p.closesOn && p.closesOn >= postedOn ? p.closesOn : closingDate(p.description, postedOn),
     url: p.url,
     agency,
     tier: m.group.tier,

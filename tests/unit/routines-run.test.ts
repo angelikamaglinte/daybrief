@@ -1,4 +1,4 @@
-// Runs the routines against a fake Adzuna and a fake Gmail, with the real database.
+// Runs the routines against a fake Fantastic.jobs and a fake Gmail, with the real database.
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
@@ -9,8 +9,7 @@ vi.mock("@/lib/google-oauth", () => ({ refreshGoogleToken: async (rt: string) =>
   if (rt !== "good-refresh") throw new Error("invalid_grant");
   return { accessToken: "access", expiresAt: Math.floor(Date.now() / 1000) + 3600 };
 } }));
-process.env.ADZUNA_APP_ID = "id";
-process.env.ADZUNA_APP_KEY = "key";
+process.env.FANTASTIC_JOBS_API_KEY = "test-key";
 process.env.AUTH_SECRET = "test-secret-routines";
 
 const { db } = await import("@/lib/db");
@@ -21,23 +20,27 @@ const { todayStr } = await import("@/lib/time");
 
 const owner = `test_routines_${Date.now()}`;
 const iso = new Date().toISOString();
-const job = (id: number, title: string, company: string, extra = {}) => ({
-  id, title, company: { display_name: company }, location: { display_name: "Calgary, Alberta" }, description: "React and TypeScript, hybrid.",
-  created: iso, redirect_url: `https://example.com/${id}`, salary_min: 80000, salary_max: 95000, salary_is_predicted: "0",
-  contract_type: "permanent", contract_time: "full_time", ...extra,
+const job = (id: number, title: string, organization: string, extra = {}) => ({
+  id, title, organization, url: `https://example.com/${id}`, source: "linkedin", date_posted: iso, date_created: iso,
+  locations_normalized: ["Calgary, Alberta, Canada"], ai_work_arrangement: "Hybrid", ai_employment_type: ["FULL_TIME"],
+  ai_salary_currency: "CAD", ai_salary_min_value: 80000, ai_salary_max_value: 95000, ai_salary_unit_text: "YEAR",
+  ai_key_skills: ["React", "TypeScript"], org_linkedin_recruitment_agency_derived: false, ...extra,
 });
-const adzunaJobs = [
+const fjJobs = [
   job(1, "Software Developer", "Northwind Energy"),
   job(2, "Senior Software Developer", "Northwind Energy Ltd."), // the same job posted twice
   job(3, "QA Analyst", "Chinook Logistics"),
   job(4, "Line Cook", "Diner"),
   job(5, "Backend Developer", "Applied Already Inc"),
-  job(6, "Data Analyst", "Foothills", { salary_is_predicted: "1" }),
+  job(6, "Data Analyst", "Foothills", { ai_salary_min_value: null, ai_salary_max_value: null }),
+  job(7, "Frontend Developer", "Ontario Only Co", { ai_work_arrangement: "Remote Solely", ai_remote_location_normalized: ["Ontario, Canada"] }),
 ];
-const calls: string[] = [];
-const fakeAdzuna = (async (url: string) => {
-  calls.push(url);
-  return new Response(JSON.stringify({ results: adzunaJobs }), { status: 200 });
+const calls: { url: string; auth: string | null }[] = [];
+const fakeFantastic = (async (url: string, init?: RequestInit) => {
+  calls.push({ url, auth: new Headers(init?.headers).get("authorization") });
+  // Each search returns everything; the remote search gets the remote-only posting.
+  const jobs = url.includes("ai_work_arrangement") ? fjJobs.filter((j) => j.id === 7) : fjJobs.filter((j) => j.id !== 7);
+  return new Response(JSON.stringify(jobs), { status: 200, headers: { "x-api-jobs-this-request": String(jobs.length), "x-api-jobs-remaining": "440", "x-api-jobs-limit": "500", "x-api-next-billing-date": "2027-01-03T00:00:00Z" } });
 }) as unknown as typeof fetch;
 
 const me = `${owner}@example.com`;
@@ -75,10 +78,15 @@ afterAll(async () => {
 
 describe("daily job search", () => {
   it("saves new leads, once per job, skipping jobs you applied to", async () => {
-    const s = await runJobSearch(owner, fakeAdzuna);
+    const s = await runJobSearch(owner, fakeFantastic);
     expect(calls.length).toBe(s.queries);
-    expect(calls[0]).toContain("api.adzuna.com/v1/api/jobs/ca/search/1");
-    expect(calls.some((c) => c.includes("what_and=remote"))).toBe(true);
+    expect(calls[0].url).toContain("https://data.fantastic.jobs/v1/active-jb?");
+    expect(calls.some((c) => c.url.includes("/v1/active-ats?"))).toBe(true);
+    expect(calls.every((c) => c.auth === "Bearer test-key")).toBe(true);
+    const first = new URL(calls[0].url).searchParams;
+    expect(first.get("title_advanced")).toContain("'software developer'");
+    expect(first.get("location_advanced")).toBe("alberta");
+    expect(Number(first.get("limit"))).toBeGreaterThan(0);
     const leads = await db.jobLead.findMany({ where: { ownerId: owner }, orderBy: { title: "asc" } });
     expect(leads.map((l) => [l.company, l.title])).toEqual([
       ["Foothills", "Data Analyst"],
@@ -86,10 +94,14 @@ describe("daily job search", () => {
       ["Northwind Energy", "Software Developer"],
     ]);
     expect(leads.find((l) => l.title === "Data Analyst")).toMatchObject({ review: true, salaryNote: "Not listed" });
-    expect(s).toMatchObject({ added: 3, applied: 1 });
+    expect(s).toMatchObject({ added: 3, applied: 1, creditsLeft: 440 });
+    // The remote job open only to Ontario residents is left out.
+    expect(leads.some((l) => l.company === "Ontario Only Co")).toBe(false);
+    const quota = await db.setting.findUnique({ where: { ownerId_key: { ownerId: owner, key: "jobSearchQuota" } } });
+    expect(JSON.parse(quota!.value)).toMatchObject({ jobsRemaining: 440, jobsLimit: 500, resetsOn: "2027-01-03" });
   });
   it("doesn't add the same postings again the next day", async () => {
-    const s = await runJobSearch(owner, fakeAdzuna);
+    const s = await runJobSearch(owner, fakeFantastic);
     expect(s.added).toBe(0);
     expect(await db.jobLead.count({ where: { ownerId: owner } })).toBe(3);
   });

@@ -46,6 +46,7 @@ export async function runRoutine(ownerId: string, kind: Kind, trigger: "schedule
       const parts = [`${s.checked} postings checked`, `${s.added} new`];
       if (s.duplicates) parts.push(`${s.duplicates} seen before or duplicates`);
       if (s.applied) parts.push(`${s.applied} already applied`);
+      if (s.creditsLeft !== null) parts.push(`${s.creditsLeft} Fantastic.jobs credits left`);
       if (s.errors.length) parts.push(`${s.errors.length} search${s.errors.length === 1 ? "" : "es"} failed`);
       return finish("done", parts.join(", "), s);
     }

@@ -21,10 +21,10 @@ import { jobStats, SOURCES, STATUSES } from "@/lib/stats";
 import { fmtDate, relDay, relDayInline, todayStr } from "@/lib/time";
 import { cn } from "@/lib/utils";
 import { getViewer } from "@/lib/viewer";
-import { db } from "@/lib/db";
+import { db, getSetting } from "@/lib/db";
 import { SegmentTabs } from "@/components/segment-tabs";
 import { LeadsView } from "@/components/jobs/leads";
-import { adzunaEnabled } from "@/lib/routines/job-search";
+import { QUOTA_KEY, fantasticEnabled, parseQuota } from "@/lib/routines/job-search";
 
 export const metadata: Metadata = { title: "Jobs" };
 export const dynamic = "force-dynamic";
@@ -49,12 +49,13 @@ export default async function Jobs({ searchParams }: { searchParams: Promise<{ q
   const leadsTab = tab === "leads";
   const PAGE = 20;
   const today = todayStr();
-  const [apps, goal, lastAt, leads, lastRun] = await Promise.all([
+  const [apps, goal, lastAt, leads, lastRun, quota] = await Promise.all([
     getApplications(viewer.ownerId),
     getWeeklyGoal(viewer.ownerId),
     viewer.demo ? Promise.resolve(null) : lastSyncedAt(viewer.ownerId),
     db.jobLead.findMany({ where: { ownerId: viewer.ownerId, status: { in: ["new", "saved"] } }, take: 300, orderBy: { foundOn: "desc" } }),
     db.routineRun.findFirst({ where: { ownerId: viewer.ownerId, kind: "jobSearch", status: { not: "running" } }, orderBy: { startedAt: "desc" } }),
+    viewer.demo ? Promise.resolve(null) : getSetting(viewer.ownerId, QUOTA_KEY, "").then(parseQuota),
   ]);
   const s = jobStats(apps, today);
   const flagged = apps.filter((a) => a.needsCheck);
@@ -81,7 +82,7 @@ export default async function Jobs({ searchParams }: { searchParams: Promise<{ q
       <PageShell title="Job search" description="Postings the daily search found for your search profile. Save the ones you like, mark them applied when you do.">
         {tabs}
         <LeadsView
-          leads={leads} today={today} tier={tier} demo={viewer.demo} adzuna={adzunaEnabled()}
+          leads={leads} today={today} tier={tier} demo={viewer.demo} source={fantasticEnabled()} credits={quota ? { left: quota.jobsRemaining, limit: quota.jobsLimit, resetsOn: quota.resetsOn } : null}
           lastRun={lastRun ? { at: lastRun.finishedAt ?? lastRun.startedAt, summary: lastRun.summary, status: lastRun.status } : null}
           appliedThisWeek={s.thisWeek} goal={goal}
         />
