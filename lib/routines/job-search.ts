@@ -16,6 +16,9 @@ export const QUOTA_KEY = "jobSearchQuota";
 export const jsearchEnabled = () => !!process.env.JSEARCH_API_KEY;
 const monthlyLimit = () => Math.max(1, Number(process.env.JSEARCH_MONTHLY_LIMIT) || 200);
 const MAX_PER_RUN = 10;
+// One search takes about 5–10 seconds, so a run makes them all at once, each with a time limit,
+// to finish well inside Vercel's 60-second limit.
+const SEARCH_TIMEOUT_MS = 25_000;
 
 /** The fields of a JSearch job that the search uses. */
 export type JSearchJob = {
@@ -170,10 +173,17 @@ async function search(q: Query, fetcher: typeof fetch) {
   // JSearch v5 parameters. One page (up to 10 jobs) costs one search.
   const params = new URLSearchParams({ query: q.query, num_pages: "1", country: "ca", date_posted: "3days" });
   if (q.remote) params.set("work_from_home", "true");
-  const res = await fetcher(`${API}?${params}`, {
-    headers: { "X-RapidAPI-Key": process.env.JSEARCH_API_KEY ?? "", "X-RapidAPI-Host": HOST },
-    cache: "no-store",
-  });
+  let res: Response;
+  try {
+    res = await fetcher(`${API}?${params}`, {
+      headers: { "X-RapidAPI-Key": process.env.JSEARCH_API_KEY ?? "", "X-RapidAPI-Host": HOST },
+      cache: "no-store",
+      signal: AbortSignal.timeout(SEARCH_TIMEOUT_MS),
+    });
+  } catch (e) {
+    if ((e as Error).name === "TimeoutError" || (e as Error).name === "AbortError") throw new Error(`JSearch took too long for "${q.label}".`);
+    throw e;
+  }
   if (res.status === 401 || res.status === 403) throw new Error("JSearch refused the key. Check JSEARCH_API_KEY in Vercel and that you're subscribed to JSearch's Basic plan on RapidAPI.");
   if (res.status === 429) throw new Error("This month's free JSearch searches are used up. The search starts again when they renew.");
   if (!res.ok) {
@@ -238,24 +248,26 @@ export async function runJobSearch(ownerId: string, fetcher: typeof fetch = fetc
   const postings = new Map<string, Posting>();
   const errors: string[] = [];
   let made = 0;
-  for (const q of queries) {
-    try {
-      const { jobs, headers } = await search(q, fetcher);
-      made++;
-      quota = quotaFrom(headers, { ...quota, remaining: Math.max(0, quota.remaining - 1), checkedOn: today }, today);
-      // Found by both searches: keep the local one, which doesn't have to be remote.
-      for (const j of jobs) {
-        if (!j?.job_id && !j?.job_uid) continue;
-        const p = fromJSearch(j, q.remote);
-        if (!postings.has(p.id) || (postings.get(p.id)!.remoteQuery && !p.remoteQuery)) postings.set(p.id, p);
-      }
-    } catch (e) {
-      const msg = (e as Error).message;
+  const results = await Promise.allSettled(queries.map((q) => search(q, fetcher)));
+  results.forEach((r, i) => {
+    if (r.status === "rejected") {
+      const msg = (r.reason as Error).message;
       errors.push(msg);
       if (/used up/.test(msg)) quota = { ...quota, remaining: 0, checkedOn: today };
-      if (/refused|used up/.test(msg)) break; // the next searches would fail the same way
+      return;
     }
-  }
+    made++;
+    const { jobs, headers } = r.value;
+    const next = quotaFrom(headers, { ...quota, remaining: Math.max(0, quota.remaining - 1), checkedOn: today }, today);
+    // Answers arrive together, so keep the lowest count left that any of them reported.
+    quota = next.remaining <= quota.remaining ? next : { ...quota, remaining: Math.max(0, quota.remaining - 1) };
+    // Found by both searches: keep the local one, which doesn't have to be remote.
+    for (const j of jobs) {
+      if (!j?.job_id && !j?.job_uid) continue;
+      const p = fromJSearch(j, queries[i].remote);
+      if (!postings.has(p.id) || (postings.get(p.id)!.remoteQuery && !p.remoteQuery)) postings.set(p.id, p);
+    }
+  });
   await setSetting(ownerId, QUOTA_KEY, JSON.stringify(quota));
   if (errors.length && !made) throw new Error(errors[0]);
 

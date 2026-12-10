@@ -15,9 +15,14 @@ export function ActionButton({
       disabled={pending || props.disabled}
       onClick={() =>
         start(async () => {
-          const r = await action();
-          if (!r.ok) toast.error(r.message);
-          else if (!quiet) toast.success(r.message);
+          try {
+            const r = await action();
+            if (!r.ok) toast.error(r.message);
+            else if (!quiet) toast.success(r.message);
+          } catch {
+            // The request itself failed (a timeout or a network error): say so instead of doing nothing.
+            toast.error("That didn't finish. Check your connection and try again.");
+          }
         })
       }
     >
