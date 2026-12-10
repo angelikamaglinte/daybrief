@@ -8,7 +8,7 @@ import { CardHead, pill } from "@/components/card-head";
 import { Empty } from "@/components/page-shell";
 import { markLeadApplied, runRoutineNow, setLeadStatus } from "@/lib/routine-actions";
 import { fitLabel } from "@/lib/routines/leads";
-import { fmtDate, relDayInline } from "@/lib/time";
+import { fmtDate, relDayInline, todayStr } from "@/lib/time";
 import { cn } from "@/lib/utils";
 
 const k = (n: number) => `$${Math.round(n / 1000)}k`;
@@ -103,7 +103,7 @@ export function LeadsView({ leads, today, tier, demo, source, credits, lastRun, 
       <div className="flex flex-wrap items-center gap-2 text-[13px] text-muted-foreground">
         <span className="min-w-0 basis-full sm:flex-1 sm:basis-0">
           {lastRun
-            ? <>Last search {relDayInline(lastRun.at.toISOString().slice(0, 10), today)} at {lastRun.at.toLocaleTimeString("en-US", { timeZone: process.env.TIME_ZONE || "America/Edmonton", hour: "numeric", minute: "2-digit" })}: {lastRun.summary}</>
+            ? <>Last search {relDayInline(todayStr(lastRun.at), today)} at {lastRun.at.toLocaleTimeString("en-US", { timeZone: process.env.TIME_ZONE || "America/Edmonton", hour: "numeric", minute: "2-digit" })}: {lastRun.summary}</>
             : "No search has run yet."}
         </span>
         <Link href="/routines" className={pill}>Search profile</Link>

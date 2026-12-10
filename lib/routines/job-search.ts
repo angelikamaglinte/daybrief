@@ -166,7 +166,14 @@ async function search(q: Query, fetcher: typeof fetch) {
   });
   if (res.status === 401 || res.status === 403) throw new Error("JSearch refused the key. Check JSEARCH_API_KEY in Vercel and that you're subscribed to JSearch's Basic plan on RapidAPI.");
   if (res.status === 429) throw new Error("This month's free JSearch searches are used up. The search starts again when they renew.");
-  if (!res.ok) throw new Error(`JSearch returned ${res.status} for "${q.label}".`);
+  if (!res.ok) {
+    let why = "";
+    try {
+      const e = (await res.json()) as { message?: string; error?: { message?: string } | string };
+      why = String((typeof e.error === "string" ? e.error : e.error?.message) || e.message || "").slice(0, 140);
+    } catch {}
+    throw new Error(`JSearch returned ${res.status} for "${q.label}"${why ? `: ${why}` : ""}.`);
+  }
   const body = (await res.json()) as { status?: string; data?: JSearchJob[] | { jobs?: JSearchJob[] } };
   const jobs = Array.isArray(body.data) ? body.data : body.data?.jobs ?? [];
   return { jobs, headers: res.headers };
