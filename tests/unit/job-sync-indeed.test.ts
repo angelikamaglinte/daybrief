@@ -82,6 +82,6 @@ describe("Indeed confirmations", () => {
     const apps = await syncAll();
     expect(apps.map((a) => a.company)).toEqual(["Helm Operations Software", "ROK Software", "VEERUM"]);
     const state = JSON.parse((await db.setting.findFirstOrThrow({ where: { ownerId: owner, key: "jobSync" } })).value);
-    expect(state.version).toBe(2);
+    expect(state.version).toBe(3);
   });
 });

@@ -23,6 +23,9 @@ const inbox: Fake[] = [
   { id: "m5", from: "Benevity <no-reply@hire.lever.co>", subject: "Update on your application", snippet: "Unfortunately, we have decided to move forward with other candidates.", ago: 9 },
   { id: "m6", from: "Glassdoor <noreply@glassdoor.com>", subject: "Your application has been submitted", snippet: "Good luck!", ago: 5, body: "Good luck with your application." },
   { id: "m7", from: "LinkedIn <jobs-noreply@linkedin.com>", subject: "30 new jobs for you", snippet: "Apply now", ago: 3 },
+  // Workable sends two confirmations a second apart, in separate threads: the company's and its own copy.
+  { id: "m9", from: "Seeq <noreply@candidates.workablemail.com>", subject: "Senior Backend Software Engineer - AI - Seeq", snippet: "Hello Marie Angelika, Thank you for applying for the Senior Backend Software Engineer - AI role with Seeq! We have received your application and will review it as soon as possible.", ago: 1 },
+  { id: "m10", from: "Workable <noreply@candidates.workablemail.com>", subject: "Thanks for applying to Seeq", snippet: "Seeq Your application for the Senior Backend Software Engineer - AI job was submitted successfully. Here's a copy of your application data for safekeeping.", ago: 1 },
   { id: "m8", from: "Enverus Careers <careers@enverus.com>", subject: "We received your application", snippet: "Thank you for applying for the Data Analyst position at Enverus.", ago: 60 },
 ];
 
@@ -57,7 +60,9 @@ describe("Gmail job sync", () => {
 
     const apps = await db.jobApplication.findMany({ where: { ownerId: owner }, orderBy: { appliedOn: "asc" } });
     const by = (c: string) => apps.find((a) => a.company === c);
-    expect(apps.map((a) => a.company).sort()).toEqual(["Benevity", "Enverus", "Pason", "Shopify"]);
+    expect(apps.map((a) => a.company).sort()).toEqual(["Benevity", "Enverus", "Pason", "Seeq", "Shopify"]);
+    // Two Workable confirmations for the same job on the same day are one application.
+    expect(by("Seeq")).toMatchObject({ role: "Senior Backend Software Engineer", source: "Workable" });
 
     // LinkedIn + Greenhouse confirmation = one application, credited to LinkedIn, moved to Interview by the reply.
     expect(by("Shopify")).toMatchObject({ role: "Frontend Developer", source: "LinkedIn", status: "Interview", needsCheck: false });
@@ -87,5 +92,30 @@ describe("Gmail job sync", () => {
     await db.applicationEmail.deleteMany({ where: { ownerId: owner, gmailId: "m5" } }); // pretend m5 is new
     await syncStep(owner, true);
     expect((await db.jobApplication.findUniqueOrThrow({ where: { id: shop.id } })).status).toBe("Offer");
+  });
+
+  it("merges a job that an older reader saved twice, keeping the one you updated", async () => {
+    const o2 = `${owner}_repair`;
+    try {
+      const base = { ownerId: o2, company: "Seeq", role: "Senior Backend Software Engineer - AI", appliedOn: "2026-12-11", source: "Workable" };
+      const a = await db.jobApplication.create({ data: { ...base, gmailId: "old1", threadId: "x1" } });
+      const b = await db.jobApplication.create({ data: { ...base, gmailId: "old2", threadId: "x2", status: "Screening", statusLocked: true } });
+      const other = await db.jobApplication.create({ data: { ...base, role: "Data Engineer", gmailId: "old3", threadId: "x3" } });
+      await db.applicationEmail.createMany({ data: [
+        { ownerId: o2, gmailId: "old1", kind: "applied", date: "2026-12-11", applicationId: a.id },
+        { ownerId: o2, gmailId: "old2", kind: "applied", date: "2026-12-11", applicationId: b.id },
+      ] });
+      await db.setting.create({ data: { ownerId: o2, key: "jobSync", value: JSON.stringify({ pending: [], total: 0, startedAt: 0, cursor: null, lastAt: Date.now(), more: false, version: 2 }) } });
+
+      await syncStep(o2, false);
+
+      const left = await db.jobApplication.findMany({ where: { ownerId: o2, company: "Seeq" } });
+      expect(left.map((x) => x.id).sort()).toEqual([b.id, other.id].sort());
+      expect((await db.applicationEmail.findMany({ where: { ownerId: o2, gmailId: { in: ["old1", "old2"] } } })).every((e) => e.applicationId === b.id)).toBe(true);
+    } finally {
+      await db.applicationEmail.deleteMany({ where: { ownerId: o2 } });
+      await db.jobApplication.deleteMany({ where: { ownerId: o2 } });
+      await db.setting.deleteMany({ where: { ownerId: o2 } });
+    }
   });
 });

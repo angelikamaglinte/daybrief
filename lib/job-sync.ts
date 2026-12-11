@@ -29,7 +29,8 @@ type State = {
 
 // Bump when the email reader gets a fix that should be applied to mail already read.
 // 2: Indeed confirmations were saved under the company "Indeed Apply", and merged together.
-const READER_VERSION = 2;
+// 3: two confirmations from one platform for the same job (Workable sends the company's and its own) were saved twice.
+const READER_VERSION = 3;
 const BOARD_AS_COMPANY = /^(indeed|linkedin|glassdoor|ziprecruiter|job bank)( apply| jobs?)?$/i;
 
 /**
@@ -46,8 +47,34 @@ async function repair(ownerId: string, state: State) {
     // List the whole 6 months again; emails already read are skipped, so only these are re-read.
     Object.assign(state, { pending: [], total: 0, cursor: null, more: false, before: null, nextBefore: null, lastAt: null });
   }
+  await mergeSameJob(ownerId);
   state.version = READER_VERSION;
   await setSetting(ownerId, STATE_KEY, JSON.stringify(state));
+}
+
+/**
+ * Merge applications saved twice for the same job: same company, same title, same day.
+ * Keeps the one whose status you set yourself, or else the one further along, and moves the emails to it.
+ */
+const STATUS_ORDER = ["No response", "Applied", "Rejected", "Screening", "Interview", "Offer"];
+
+async function mergeSameJob(ownerId: string) {
+  const apps = await db.jobApplication.findMany({ where: { ownerId }, orderBy: { createdAt: "asc" } });
+  const rank = (a: JobApplication) => (a.statusLocked ? 100 : 0) + Math.max(0, STATUS_ORDER.indexOf(a.status));
+  const gone = new Set<string>();
+  for (const a of apps) {
+    if (gone.has(a.id)) continue;
+    const twins = apps.filter((b) => b.id !== a.id && !gone.has(b.id) && sameJob(a, b.company, b.role, b.appliedOn));
+    if (!twins.length) continue;
+    const group = [a, ...twins];
+    const keep = group.reduce((best, x) => (rank(x) > rank(best) ? x : best), a);
+    for (const x of group) {
+      if (x.id === keep.id) continue;
+      await db.applicationEmail.updateMany({ where: { ownerId, applicationId: x.id }, data: { applicationId: keep.id } });
+      await db.jobApplication.delete({ where: { id: x.id } });
+      gone.add(x.id);
+    }
+  }
 }
 export type SyncResult = { ok: true; done: boolean; remaining: number; total: number; added: number; updated: number; lastAt: number | null } | { ok: false; error: string };
 
@@ -143,6 +170,14 @@ async function aiRead(m: JobMail): Promise<{ isApplication: boolean; company: st
   }
 }
 
+const normRole = (r: string) => r.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+
+/** The same job: same company, the same known title, the same day. You can't apply to one job twice. */
+export function sameJob(a: Pick<JobApplication, "company" | "role" | "appliedOn">, company: string, role: string, day: string) {
+  const r = normRole(role);
+  return !!r && !r.startsWith("unknown") && a.appliedOn === day && normRole(a.role) === r && sameCompany(a.company, company);
+}
+
 const similarRole = (a: string, b: string) => {
   const x = a.toLowerCase().trim(), y = b.toLowerCase().trim();
   return !x || !y || x.startsWith("unknown") || y.startsWith("unknown") || x === y || x.includes(y) || y.includes(x);
@@ -215,10 +250,11 @@ export async function syncStep(ownerId: string, force: boolean, bgToken?: string
 
       if (kind === "applied") {
         // The same application often sends two emails (LinkedIn, then the company's own system).
-        // Two confirmations from the same platform are two applications, unless they share a thread.
+        // Two confirmations from the same platform are two applications, unless they share a thread
+        // or are for the very same job on the same day (Workable sends the company's email and its own copy).
         const dup = apps.find((a) =>
           sameCompany(a.company, p.company) && similarRole(a.role, p.role) && Math.abs(daysBetween(a.appliedOn, date)) <= 3 &&
-          (a.source !== p.platform || a.threadId === m.threadId));
+          (a.source !== p.platform || a.threadId === m.threadId || sameJob(a, p.company, p.role, date)));
         if (dup) {
           applicationId = dup.id;
           const data: Partial<JobApplication> = {};
