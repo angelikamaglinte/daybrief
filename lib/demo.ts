@@ -118,7 +118,6 @@ export function demoSeed(ownerId: string, today: string) {
 
   const resources: Prisma.ResourceCreateManyInput[] = [
     ...STARTER_RESOURCES.map((r) => ({ ...r, ownerId })),
-    { ownerId, category: "Startup apps", title: "Budget tracker", url: "https://example.com/", note: "Demo link" },
   ];
 
   const prompts: Prisma.PromptCreateManyInput[] = [

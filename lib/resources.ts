@@ -23,6 +23,8 @@ export const STARTER_RESOURCES: { category: string; title: string; url: string; 
   { category: "Learning Hub", title: "Dev.java", url: "https://dev.java/learn/", note: "Official Java tutorials" },
 
   { category: "Startup apps", title: "DayBrief", url: "https://daybrief-omega.vercel.app/", note: "This app" },
+  { category: "Startup apps", title: "Job Seeker", url: "https://job-seeker-five-ebon.vercel.app/" },
+  { category: "Startup apps", title: "Budget Flow", url: "https://budgetflowapp-ruby.vercel.app/" },
 ];
 
 /** "vercel.com" from "https://www.vercel.com/dashboard". */

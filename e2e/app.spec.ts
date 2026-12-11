@@ -156,11 +156,11 @@ test("resources: links are grouped by category, and a new one joins its group", 
   await expect(page.getByRole("link", { name: /NeetCode/ })).toHaveAttribute("href", "https://neetcode.io/");
   await page.getByRole("button", { name: "Add link" }).click();
   const sheet = page.getByRole("dialog");
-  await sheet.getByLabel("Name").fill("Budget Flow");
-  await sheet.getByLabel("Link").fill("https://budget-flow.example.com");
+  await sheet.getByLabel("Name").fill("Side project");
+  await sheet.getByLabel("Link").fill("https://side-project.example.com");
   await sheet.getByLabel("Category").fill("Startup apps");
   await sheet.getByRole("button", { name: "Add link" }).click();
-  await expect(page.locator("#startup-apps").getByRole("link", { name: /Budget Flow/ })).toBeVisible();
+  await expect(page.locator("#startup-apps").getByRole("link", { name: /Side project/ })).toBeVisible();
 });
 
 test("prompts: save one, find it by search and copy it", async ({ page, context }) => {
