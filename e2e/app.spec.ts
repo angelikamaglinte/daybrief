@@ -139,11 +139,54 @@ test("the scheduler endpoint refuses calls without the cron secret", async ({ re
   expect((await request.get("/api/cron", { headers: { authorization: "Bearer wrong" } })).status()).toBe(401);
 });
 
+test("streaks: tick one off for today on the dashboard", async ({ page }) => {
+  await startDemo(page);
+  const streaks = page.locator("[data-slot=card]").filter({ has: page.getByText("Streaks", { exact: true }) });
+  const java = streaks.getByRole("button", { name: /Learning Java: mark done today/ });
+  await expect(java).toHaveAttribute("aria-pressed", "false");
+  await java.click();
+  await expect(streaks.getByRole("button", { name: /Learning Java: done today/ })).toHaveAttribute("aria-pressed", "true");
+  await expect(streaks.getByRole("img", { name: "Opened DayBrief: done today" })).toBeVisible();
+});
+
+test("resources: links are grouped by category, and a new one joins its group", async ({ page }) => {
+  await startDemo(page);
+  await page.goto("/resources");
+  await expect(page.getByRole("heading", { name: /French learning/ })).toBeVisible();
+  await expect(page.getByRole("link", { name: /NeetCode/ })).toHaveAttribute("href", "https://neetcode.io/");
+  await page.getByRole("button", { name: "Add link" }).click();
+  const sheet = page.getByRole("dialog");
+  await sheet.getByLabel("Name").fill("Budget Flow");
+  await sheet.getByLabel("Link").fill("https://budget-flow.example.com");
+  await sheet.getByLabel("Category").fill("Startup apps");
+  await sheet.getByRole("button", { name: "Add link" }).click();
+  await expect(page.locator("#startup-apps").getByRole("link", { name: /Budget Flow/ })).toBeVisible();
+});
+
+test("prompts: save one, find it by search and copy it", async ({ page, context }) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await startDemo(page);
+  await page.goto("/prompts");
+  await page.getByRole("button", { name: "New prompt" }).click();
+  const sheet = page.getByRole("dialog");
+  await sheet.getByLabel("Name").fill("Mock interview");
+  await sheet.getByLabel("Category").fill("Job search");
+  await sheet.getByLabel("Prompt").fill("Act as an interviewer for a junior developer role. Ask one question at a time.");
+  await sheet.getByRole("button", { name: "Save prompt" }).click();
+  await page.getByRole("searchbox", { name: "Search prompts" }).fill("interviewer");
+  const card = page.getByRole("listitem").filter({ hasText: "Mock interview" });
+  await expect(card).toHaveCount(1);
+  await expect(page.getByRole("heading", { name: "French conversation partner" })).toHaveCount(0);
+  await card.getByRole("button", { name: "Copy prompt" }).click();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toContain("Act as an interviewer");
+  await expect(card.getByRole("link", { name: /Open in ChatGPT/ })).toHaveAttribute("href", /^https:\/\/chatgpt\.com\/\?q=Act%20as/);
+});
+
 test.describe("dark mode", () => {
   test.use({ colorScheme: "dark" });
   test("every page is accessible in dark mode", async ({ page }) => {
   await startDemo(page);
-  for (const path of ["/?p=morning", "/?p=afternoon", "/?p=evening", "/tasks", "/jobs", "/jobs?tab=leads", "/routines", "/pr", "/tracking"]) {
+  for (const path of ["/?p=morning", "/?p=afternoon", "/?p=evening", "/tasks", "/jobs", "/jobs?tab=leads", "/routines", "/pr", "/tracking", "/resources", "/prompts"]) {
     await page.goto(path);
     await expectAccessible(page);
   }

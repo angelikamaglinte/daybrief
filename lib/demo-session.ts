@@ -23,6 +23,10 @@ async function deleteOwner(ownerId: string) {
     db.routineRun.deleteMany({ where }),
     db.routine.deleteMany({ where }),
     db.googleToken.deleteMany({ where }),
+    db.habitLog.deleteMany({ where }),
+    db.habit.deleteMany({ where }),
+    db.resource.deleteMany({ where }),
+    db.prompt.deleteMany({ where }),
     db.demoSession.deleteMany({ where: { id: ownerId } }),
   ]);
 }
@@ -54,7 +58,12 @@ export async function createDemo() {
     db.jobLead.createMany({ data: r.leads }),
     db.routine.createMany({ data: r.routines }),
     db.routineRun.createMany({ data: r.runs }),
+    db.habit.createMany({ data: s.habits }),
+    db.habitLog.createMany({ data: s.habitLogs }),
+    db.resource.createMany({ data: s.resources }),
+    db.prompt.createMany({ data: s.prompts }),
   ]);
+  await setSetting(id, "habitsSeeded", "1");
   await setSetting(id, "weeklyGoal", "10");
   return id;
 }

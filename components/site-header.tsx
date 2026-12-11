@@ -5,7 +5,7 @@ import { usePathname } from "next/navigation";
 import { signOut } from "next-auth/react";
 import { useTheme } from "next-themes";
 import { DropdownMenu as Menu } from "radix-ui";
-import { Briefcase, CalendarCheck, CalendarClock, ListTodo, LogOut, Map, Monitor, Moon, PanelLeft, Sun, Timer } from "lucide-react";
+import { Bookmark, Briefcase, CalendarCheck, CalendarClock, Ellipsis, ListTodo, LogOut, Map, MessageSquareText, Monitor, Moon, PanelLeft, Sun, Timer } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { SIDEBAR_COOKIE, type SidebarMode } from "@/lib/sidebar";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
@@ -21,7 +21,11 @@ const LINKS = [
   { href: "/routines", label: "Routines", icon: CalendarClock },
   { href: "/pr", label: "PR", icon: Map },
   { href: "/tracking", label: "Tracking", icon: Timer },
+  { href: "/resources", label: "Resources", icon: Bookmark },
+  { href: "/prompts", label: "Prompts", icon: MessageSquareText },
 ];
+// Phones have room for four tabs plus "More".
+const PHONE_TABS = ["/", "/tasks", "/jobs", "/resources"];
 
 
 /**
@@ -210,8 +214,8 @@ export function SiteHeader({ demo, name, initialMode }: { demo: boolean; name: s
         <AccountMenu name={name} demo={demo} show={false} side="bottom" />
       </header>
 
-      <nav aria-label="Sections" className="fixed inset-x-3 bottom-3 z-40 mb-[env(safe-area-inset-bottom)] grid grid-cols-6 rounded-2xl bg-foreground p-1 text-background shadow-lg md:hidden">
-        {LINKS.map(({ href, label: text, icon: Icon }) => {
+      <nav aria-label="Sections" className="fixed inset-x-3 bottom-3 z-40 mb-[env(safe-area-inset-bottom)] grid grid-cols-5 rounded-2xl bg-foreground p-1 text-background shadow-lg md:hidden">
+        {LINKS.filter((l) => PHONE_TABS.includes(l.href)).map(({ href, label: text, icon: Icon }) => {
           const active = path === href;
           return (
             <Link key={href} href={href} aria-current={active ? "page" : undefined}
@@ -221,6 +225,21 @@ export function SiteHeader({ demo, name, initialMode }: { demo: boolean; name: s
             </Link>
           );
         })}
+        <DropdownMenu>
+          <DropdownMenuTrigger
+            className={cn("flex h-12 flex-col items-center justify-center gap-0.5 rounded-xl text-[11px] font-medium opacity-80 outline-none focus-visible:ring-2 focus-visible:ring-background",
+              LINKS.some((l) => !PHONE_TABS.includes(l.href) && l.href === path) && "bg-background text-foreground opacity-100")}>
+            <Ellipsis className="size-[18px]" aria-hidden />
+            More
+          </DropdownMenuTrigger>
+          <DropdownMenuContent side="top" align="end" sideOffset={10} className="w-48 rounded-xl p-1">
+            {LINKS.filter((l) => !PHONE_TABS.includes(l.href)).map(({ href, label: text, icon: Icon }) => (
+              <DropdownMenuItem key={href} asChild className="h-10 gap-2.5 rounded-lg text-[14px]">
+                <Link href={href} aria-current={path === href ? "page" : undefined}><Icon className="size-4" aria-hidden />{text}</Link>
+              </DropdownMenuItem>
+            ))}
+          </DropdownMenuContent>
+        </DropdownMenu>
       </nav>
     </>
   );

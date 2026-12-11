@@ -84,3 +84,21 @@ export function formObject(f: FormData) {
   for (const [k, v] of f.entries()) if (typeof v === "string") o[k] = v;
   return o;
 }
+
+export const resourceSchema = z.object({
+  category: required(60),
+  title: required(120),
+  url: z.url({ error: "Use a full link, like https://example.com" }).refine((u) => /^https?:\/\//.test(u), "Use a link that starts with https:// (or http://)").max(500),
+  note: optional(200),
+});
+
+export const promptSchema = z.object({
+  title: required(120),
+  category: text(60).transform((v) => v || "General"),
+  body: required(20000),
+});
+
+export const habitSchema = z.object({
+  name: required(60),
+  restWeekends: check,
+});

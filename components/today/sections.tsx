@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { ArrowUpRight, CalendarHeart, Inbox, ListChecks, Briefcase, Hourglass, CheckCheck, Video } from "lucide-react";
+import { ArrowUpRight, CalendarHeart, Inbox, ListChecks, Briefcase, Hourglass, CheckCheck } from "lucide-react";
 import { Card, CardContent, CardTitle } from "@/components/ui/card";
 import { cn } from "@/lib/utils";
 import { CardHead as Head, pill } from "@/components/card-head";
@@ -13,7 +13,8 @@ import { getApplications, getKeyDates, getTasks, getWeeklyGoal } from "@/lib/que
 import { lastSyncedAt } from "@/lib/job-sync";
 import { GmailSync } from "@/components/jobs/gmail-sync";
 import { jobStats } from "@/lib/stats";
-import { addDays, diffDays, fmtDate, fmtTime, relDay, relDayInline, todayStr, type Period } from "@/lib/time";
+import { TZ, addDays, diffDays, fmtDate, fmtTime, relDay, relDayInline, todayStr, type Period } from "@/lib/time";
+import { ScheduleList } from "@/components/today/schedule-list";
 import type { Task } from "@prisma/client";
 
 const external = { target: "_blank", rel: "noreferrer" } as const;
@@ -64,33 +65,7 @@ export async function ScheduleCard({ period }: { period: Period }) {
       <div tabIndex={0} aria-label={`${title}, scrollable list`} className="min-h-0 flex-1 overflow-y-auto px-4 pb-4 outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-white/40">
         {!cal.ok && <p role="alert" className="text-sm text-[#ffb59a]">Calendar: {cal.error}</p>}
         {cal.ok && !shown.length && <p className="text-sm text-white/65">Nothing on the calendar.</p>}
-        <ol className="relative grid gap-1.5 before:absolute before:bottom-2 before:left-[4.25rem] before:top-2 before:w-px before:bg-white/10">
-          {shown.map((e) => {
-            const past = !e.allDay && new Date(e.end).getTime() < now;
-            const live = !e.allDay && new Date(e.start).getTime() <= now && !past;
-            return (
-              <li key={e.id} className="relative grid grid-cols-[3.75rem_1fr] gap-4">
-                <time dateTime={e.start} className={cn("pt-2 text-right text-xs tabular-nums", past ? "text-white/55" : "text-white/75")}>
-                  {e.allDay ? "All day" : fmtTime(e.start)}
-                </time>
-                <span aria-hidden className={cn("absolute left-[4.25rem] top-[0.8rem] size-1.5 -translate-x-1/2 rounded-full bg-white/30", (live || e.interview) && "bg-brand ring-[3px] ring-brand/25")} />
-                <div className={cn("min-w-0 rounded-lg px-2.5 py-1.5", live ? "bg-brand text-neutral-950" : past ? "bg-white/[0.03] text-white/60" : e.interview ? "bg-white text-neutral-950" : "bg-white/[0.06]")}>
-                  <p className={cn("text-[13px] font-medium leading-snug", past && "line-through decoration-white/40")}>
-                    {e.link ? <a href={e.link} {...external} className="hover:underline">{e.title}</a> : e.title}
-                  </p>
-                  {(live || e.interview || e.location || e.meet) && (
-                    <p className={cn("mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs", live ? "text-neutral-900" : e.interview && !past ? "text-neutral-600" : "text-white/75")}>
-                      {live && <span className="font-semibold">Now</span>}
-                      {e.interview && <Badge variant="brand">Interview</Badge>}
-                      {e.location && <span>{e.location}</span>}
-                      {e.meet && <a href={e.meet} {...external} className="inline-flex items-center gap-1 font-medium underline-offset-2 hover:underline"><Video className="size-3.5" aria-hidden />Join call</a>}
-                    </p>
-                  )}
-                </div>
-              </li>
-            );
-          })}
-        </ol>
+        <ScheduleList events={shown} serverNow={now} tz={TZ} today={today} />
       </div>
       {cal.ok && <WeekStrip events={cal.data} today={today} />}
     </section>
@@ -252,14 +227,14 @@ export async function InterviewsCard() {
   const cal = await getUpcomingEvents();
   const interviews = cal.ok ? cal.data.filter((e) => e.interview) : [];
   return (
-    <Card className="md:col-span-2">
+    <Card>
       <Head icon={CalendarHeart} title="Interviews coming up" desc="Next 14 days" />
       <CardContent>
         {!cal.ok && <ErrorNote>Calendar: {cal.error}</ErrorNote>}
         {cal.ok && !interviews.length && <Empty>No interviews on your calendar. Events that mention “interview”, “screening” or “recruiter” show here.</Empty>}
-        <ul className="grid gap-x-4 sm:grid-cols-2">
+        <ul className="grid">
           {interviews.slice(0, 6).map((e) => (
-            <li key={e.id} className="flex items-center gap-3 border-t py-2 [&:nth-child(-n+2)]:border-t-0 max-sm:[&:nth-child(2)]:border-t">
+            <li key={e.id} className="flex items-center gap-3 border-t py-2 first:border-t-0 first:pt-0">
               <span className="grid w-9 shrink-0 justify-items-center leading-tight">
                 <span className="text-[11px] text-muted-foreground">{fmtDate(e.day, { month: "short" })}</span>
                 <span className="font-heading text-base font-semibold">{fmtDate(e.day, { day: "numeric" })}</span>

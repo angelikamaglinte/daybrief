@@ -217,3 +217,55 @@ model JobLead {
   @@unique([ownerId, externalId])
   @@index([ownerId, status, foundOn])
 }
+
+// A website shortcut on the Resources page, grouped by category (French, Developer Hub, ...).
+model Resource {
+  id        String   @id @default(cuid())
+  ownerId   String
+  category  String
+  title     String
+  url       String
+  note      String?
+  createdAt DateTime @default(now())
+
+  @@index([ownerId, category])
+}
+
+// A saved ChatGPT (or any AI) prompt on the Prompts page.
+model Prompt {
+  id        String   @id @default(cuid())
+  ownerId   String
+  title     String
+  category  String   @default("General")
+  body      String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([ownerId, updatedAt])
+}
+
+// Something you keep a streak for. kind: manual (you tick it), applications (counted from
+// the Jobs log) or visits (counted when you open DayBrief).
+model Habit {
+  id           String     @id @default(cuid())
+  ownerId      String
+  name         String
+  kind         String     @default("manual")
+  restWeekends Boolean    @default(false) // weekends don't break the streak
+  position     Int        @default(0)
+  createdAt    DateTime   @default(now())
+  logs         HabitLog[]
+
+  @@index([ownerId, position])
+}
+
+// One day a habit was done ("YYYY-MM-DD" in your time zone).
+model HabitLog {
+  habitId String
+  ownerId String
+  day     String
+  habit   Habit  @relation(fields: [habitId], references: [id], onDelete: Cascade)
+
+  @@id([habitId, day])
+  @@index([ownerId, day])
+}

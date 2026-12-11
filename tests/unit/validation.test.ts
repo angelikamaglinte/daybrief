@@ -38,3 +38,26 @@ describe("form validation", () => {
     expect(prExportSchema.safeParse({ keyDates: [{ label: "x", date: "soon" }] }).success).toBe(false);
   });
 });
+
+describe("resources, prompts and streaks", async () => {
+  const { resourceSchema, promptSchema, habitSchema } = await import("@/lib/validation");
+  const { STARTER_RESOURCES, hostOf, sortCategories } = await import("@/lib/resources");
+  it("accepts web links and refuses anything else", () => {
+    expect(resourceSchema.safeParse({ category: "Dev", title: "Vercel", url: "https://vercel.com" }).success).toBe(true);
+    expect(resourceSchema.safeParse({ category: "Dev", title: "Local", url: "http://localhost:3000" }).success).toBe(true);
+    expect(resourceSchema.safeParse({ category: "Dev", title: "Bad", url: "javascript:alert(1)" }).success).toBe(false);
+    expect(resourceSchema.safeParse({ category: "Dev", title: "Bad", url: "vercel.com" }).success).toBe(false);
+  });
+  it("has valid starter links, each once", () => {
+    for (const r of STARTER_RESOURCES) expect(resourceSchema.safeParse(r).success, r.title).toBe(true);
+    expect(new Set(STARTER_RESOURCES.map((r) => r.url)).size).toBe(STARTER_RESOURCES.length);
+  });
+  it("shows a short host and keeps the starter categories first", () => {
+    expect(hostOf("https://www.duolingo.com/learn")).toBe("duolingo.com");
+    expect(sortCategories(["Zebra", "Startup apps", "Apps", "French learning"])).toEqual(["French learning", "Startup apps", "Apps", "Zebra"]);
+  });
+  it("files a prompt without a category under General", () => {
+    expect(promptSchema.parse({ title: "T", body: "B" }).category).toBe("General");
+    expect(habitSchema.parse({ name: "Read", restWeekends: "on" })).toEqual({ name: "Read", restWeekends: true });
+  });
+});

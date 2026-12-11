@@ -2,6 +2,8 @@
 import type { Prisma } from "@prisma/client";
 import { addDays, dow, offsetFor } from "./time";
 import { STARTER_PATHWAYS } from "./starters";
+import { STARTER_RESOURCES } from "./resources";
+import { DEFAULT_HABITS } from "./streaks";
 import type { CalEvent, Mail } from "./google-parse";
 
 const at = (day: string, hhmm: string) => `${day}T${hhmm}:00${offsetFor(day)}`;
@@ -101,7 +103,37 @@ export function demoSeed(ownerId: string, today: string) {
     steps: p.steps.map((s, j) => (i === 0 && j < 1 ? `[x] ${s}` : s)).join("\n"),
   }));
 
+  // Streaks: a few weeks of ticks with gaps, so each streak shows a different length.
+  const habits: Prisma.HabitCreateManyInput[] = DEFAULT_HABITS.map((h, i) => ({ id: `${ownerId}_h${i}`, ownerId, name: h.name, kind: h.kind, restWeekends: !!h.restWeekends, position: i }));
+  const pattern: Record<string, (n: number) => boolean> = {
+    Coding: (n) => n < 12 || (n > 13 && n % 3 !== 0),
+    "Learning Java": (n) => n > 0 && n < 5,
+    "DSA practice": (n) => n % 2 === 0,
+    French: (n) => n < 23 && n !== 9,
+    "Opened DayBrief": (n) => n < 30,
+  };
+  const habitLogs: Prisma.HabitLogCreateManyInput[] = habits.flatMap((h) =>
+    pattern[h.name] ? Array.from({ length: 30 }, (_, n) => n).filter(pattern[h.name]).map((n) => ({ habitId: h.id!, ownerId, day: addDays(today, -n) })) : []
+  );
+
+  const resources: Prisma.ResourceCreateManyInput[] = [
+    ...STARTER_RESOURCES.map((r) => ({ ...r, ownerId })),
+    { ownerId, category: "Startup apps", title: "Budget tracker", url: "https://example.com/", note: "Demo link" },
+  ];
+
+  const prompts: Prisma.PromptCreateManyInput[] = [
+    { ownerId, title: "Tailor my resume to a job post", category: "Job search", body: "Here is my resume and a job posting. Rewrite my bullet points so they match the posting's keywords and duties, without inventing experience. Keep each bullet under 25 words and start with a strong verb.\n\nResume:\n[paste]\n\nJob posting:\n[paste]" },
+    { ownerId, title: "Cover letter in my voice", category: "Job search", body: "Write a short cover letter (under 250 words) for this role. Friendly and direct, no clichés like \"I am writing to express my interest\". Mention one project that fits the role.\n\nRole:\n[paste]" },
+    { ownerId, title: "French conversation partner", category: "French", body: "Be my French conversation partner at a B1 level. Ask me one question at a time about my day. After each answer, correct my mistakes in a short list, then ask the next question." },
+    { ownerId, title: "Explain a LeetCode solution", category: "DSA", body: "Explain this solution step by step like I'm preparing for an interview: the idea, why it works, time and space complexity, and one common mistake.\n\nProblem:\n[paste]\n\nSolution:\n[paste]" },
+    { ownerId, title: "Java concept with an example", category: "Java", body: "Teach me this Java concept in under 300 words with one small runnable example and one practice exercise: [concept]" },
+  ];
+
   return {
+    habits,
+    habitLogs,
+    resources,
+    prompts,
     tasks,
     apps,
     pathways,
