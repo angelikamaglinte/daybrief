@@ -255,6 +255,7 @@ model Habit {
   position     Int        @default(0)
   createdAt    DateTime   @default(now())
   logs         HabitLog[]
+  topics       Topic[]
 
   @@index([ownerId, position])
 }
@@ -268,4 +269,18 @@ model HabitLog {
 
   @@id([habitId, day])
   @@index([ownerId, day])
+}
+
+// Something to study, tagged with a streak. Striking it through counts that streak as done
+// for the day (doneOn), next to the days you tick the streak yourself.
+model Topic {
+  id        String   @id @default(cuid())
+  ownerId   String
+  habitId   String
+  title     String
+  doneOn    String?
+  createdAt DateTime @default(now())
+  habit     Habit    @relation(fields: [habitId], references: [id], onDelete: Cascade)
+
+  @@index([ownerId, habitId, doneOn])
 }

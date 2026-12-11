@@ -116,6 +116,19 @@ export function demoSeed(ownerId: string, today: string) {
     pattern[h.name] ? Array.from({ length: 30 }, (_, n) => n).filter(pattern[h.name]).map((n) => ({ habitId: h.id!, ownerId, day: addDays(today, -n) })) : []
   );
 
+  // Topics tagged with a streak; some already struck through on earlier days.
+  const hid = (name: string) => habits.find((h) => h.name === name)!.id!;
+  const topicList: [string, string, number | null][] = [
+    ["DSA practice", "Two pointers: Valid Palindrome", 4], ["DSA practice", "Sliding window: Longest Substring Without Repeating", 2],
+    ["DSA practice", "Binary search on answers", null], ["DSA practice", "Linked lists: Reverse a list", null], ["DSA practice", "Trees: BFS level order", null],
+    ["Learning Java", "Records and sealed classes", 3], ["Learning Java", "Streams: map, filter, collect", null], ["Learning Java", "Generics and wildcards", null],
+    ["French", "Passé composé vs imparfait", 1], ["French", "Les pronoms y et en", null], ["French", "Vocabulary: at work", null],
+    ["Coding", "Add tests to the Budget tracker", null], ["Coding", "Deploy a Next.js app with a database", 5],
+  ];
+  const topics: Prisma.TopicCreateManyInput[] = topicList.map(([habit, title, ago], i) => ({
+    ownerId, habitId: hid(habit), title, doneOn: ago === null ? null : addDays(today, -ago), createdAt: new Date(Date.UTC(2026, 0, 1, 0, i)),
+  }));
+
   const resources: Prisma.ResourceCreateManyInput[] = [
     ...STARTER_RESOURCES.map((r) => ({ ...r, ownerId })),
   ];
@@ -131,6 +144,7 @@ export function demoSeed(ownerId: string, today: string) {
   return {
     habits,
     habitLogs,
+    topics,
     resources,
     prompts,
     tasks,

@@ -21,13 +21,20 @@ export async function getStreaks(ownerId: string, { visit = false } = {}) {
     if (v) await db.habitLog.createMany({ data: [{ habitId: v.id, ownerId, day: today }], skipDuplicates: true });
   }
   const since = addDays(today, -400);
-  const [logs, apps] = await Promise.all([
+  const [logs, topicDays, nextTopics, apps] = await Promise.all([
     db.habitLog.findMany({ where: { ownerId, day: { gte: since } }, select: { habitId: true, day: true } }),
+    db.topic.findMany({ where: { ownerId, doneOn: { gte: since } }, select: { habitId: true, doneOn: true } }),
+    db.topic.findMany({ where: { ownerId, doneOn: null }, orderBy: { createdAt: "asc" }, distinct: ["habitId"], select: { id: true, habitId: true, title: true } }),
     habits.some((h) => h.kind === "applications") ? getApplications(ownerId) : Promise.resolve([]),
   ]);
   const appDays = apps.map((a) => a.appliedOn).filter((d) => d >= since);
   return habits.map((h) => {
-    const days = h.kind === "applications" ? appDays : logs.filter((l) => l.habitId === h.id).map((l) => l.day);
+    // A manual streak counts the days you ticked it and the days you struck a topic through.
+    const days = h.kind === "applications" ? appDays : [
+      ...logs.filter((l) => l.habitId === h.id).map((l) => l.day),
+      ...topicDays.filter((t) => t.habitId === h.id).map((t) => t.doneOn!),
+    ];
+    const topic = nextTopics.find((t) => t.habitId === h.id);
     return {
       id: h.id,
       name: h.name,
@@ -35,6 +42,8 @@ export async function getStreaks(ownerId: string, { visit = false } = {}) {
       restWeekends: h.restWeekends,
       ...streakOf(days, today, h.restWeekends),
       week: lastDays(days, today, 7),
+      nextTopic: topic ? { id: topic.id, title: topic.title } : null,
+      fromTopicToday: topicDays.some((t) => t.habitId === h.id && t.doneOn === today),
     };
   });
 }

@@ -5,7 +5,7 @@ import { usePathname } from "next/navigation";
 import { signOut } from "next-auth/react";
 import { useTheme } from "next-themes";
 import { DropdownMenu as Menu } from "radix-ui";
-import { Bookmark, Briefcase, CalendarCheck, CalendarClock, Ellipsis, ListTodo, LogOut, Map, MessageSquareText, Monitor, Moon, PanelLeft, Sun, Timer } from "lucide-react";
+import { BookOpenCheck, Bookmark, Briefcase, CalendarCheck, CalendarClock, Ellipsis, ListTodo, LogOut, Map, MessageSquareText, Monitor, Moon, PanelLeft, Sun, Timer } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { SIDEBAR_COOKIE, type SidebarMode } from "@/lib/sidebar";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
@@ -21,6 +21,7 @@ const LINKS = [
   { href: "/routines", label: "Routines", icon: CalendarClock },
   { href: "/pr", label: "PR", icon: Map },
   { href: "/tracking", label: "Tracking", icon: Timer },
+  { href: "/topics", label: "Topics", icon: BookOpenCheck },
   { href: "/resources", label: "Resources", icon: Bookmark },
   { href: "/prompts", label: "Prompts", icon: MessageSquareText },
 ];

@@ -61,3 +61,15 @@ describe("resources, prompts and streaks", async () => {
     expect(habitSchema.parse({ name: "Read", restWeekends: "on" })).toEqual({ name: "Read", restWeekends: true });
   });
 });
+
+describe("topics", async () => {
+  const { topicsSchema } = await import("@/lib/validation");
+  it("adds one topic per line from a pasted list, without bullets, numbers or repeats", () => {
+    const d = topicsSchema.parse({ habitId: "h1", titles: "- Binary search\n2. Sliding window\n\n• Heaps\n[ ] Tries\nHeaps\n" });
+    expect(d.titles).toEqual(["Binary search", "Sliding window", "Heaps", "Tries"]);
+  });
+  it("needs a streak and at least one topic", () => {
+    expect(topicsSchema.safeParse({ habitId: "", titles: "Graphs" }).success).toBe(false);
+    expect(topicsSchema.safeParse({ habitId: "h1", titles: " \n - \n" }).success).toBe(false);
+  });
+});

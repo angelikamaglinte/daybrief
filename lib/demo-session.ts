@@ -23,6 +23,7 @@ async function deleteOwner(ownerId: string) {
     db.routineRun.deleteMany({ where }),
     db.routine.deleteMany({ where }),
     db.googleToken.deleteMany({ where }),
+    db.topic.deleteMany({ where }),
     db.habitLog.deleteMany({ where }),
     db.habit.deleteMany({ where }),
     db.resource.deleteMany({ where }),
@@ -60,6 +61,7 @@ export async function createDemo() {
     db.routineRun.createMany({ data: r.runs }),
     db.habit.createMany({ data: s.habits }),
     db.habitLog.createMany({ data: s.habitLogs }),
+    db.topic.createMany({ data: s.topics }),
     db.resource.createMany({ data: s.resources }),
     db.prompt.createMany({ data: s.prompts }),
   ]);

@@ -102,3 +102,11 @@ export const habitSchema = z.object({
   name: required(60),
   restWeekends: check,
 });
+
+/** One topic per line; blank lines and list markers ("-", "1.", "•") are dropped. */
+export const topicsSchema = z.object({
+  habitId: z.string().min(1, "Pick a streak").max(40),
+  titles: required(10000).transform((v) =>
+    [...new Set(v.split(/\r?\n/).map((l) => l.replace(/^\s*(?:[-*•]|\d+[.)]|\[[ xX]?\])\s*/, "").trim()).filter(Boolean).map((l) => l.slice(0, 200)))]
+  ).refine((l) => l.length > 0, "Add at least one topic").refine((l) => l.length <= 200, "Up to 200 topics at a time"),
+});

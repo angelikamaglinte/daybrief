@@ -149,6 +149,22 @@ test("streaks: tick one off for today on the dashboard", async ({ page }) => {
   await expect(streaks.getByRole("img", { name: "Opened DayBrief: done today" })).toBeVisible();
 });
 
+test("topics: add a list to a streak, and striking one through counts the streak today", async ({ page }) => {
+  await startDemo(page);
+  await page.goto("/topics");
+  const java = page.locator("[data-slot=card]").filter({ has: page.getByRole("heading", { name: /^Learning Java/ }) });
+  await page.getByLabel("Topics (one per line, or paste a list)").fill("- Interfaces vs abstract classes\n- Exceptions");
+  await page.getByLabel("Streak").click();
+  await page.getByRole("option", { name: "Learning Java" }).click();
+  await page.getByRole("button", { name: "Add", exact: true }).click();
+  await expect(java.getByText("Exceptions", { exact: true })).toBeVisible();
+  await java.getByRole("checkbox", { name: "Strike through Streams: map, filter, collect" }).click();
+  await expect(java.getByRole("checkbox", { name: /Streams: map, filter, collect: done/ })).toBeVisible();
+  await page.goto("/");
+  await expect(page.getByRole("button", { name: "Learning Java: done today from a topic" })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByText("Next: Generics and wildcards")).toBeVisible();
+});
+
 test("resources: links are grouped by category, and a new one joins its group", async ({ page }) => {
   await startDemo(page);
   await page.goto("/resources");
@@ -186,7 +202,7 @@ test.describe("dark mode", () => {
   test.use({ colorScheme: "dark" });
   test("every page is accessible in dark mode", async ({ page }) => {
   await startDemo(page);
-  for (const path of ["/?p=morning", "/?p=afternoon", "/?p=evening", "/tasks", "/jobs", "/jobs?tab=leads", "/routines", "/pr", "/tracking", "/resources", "/prompts"]) {
+  for (const path of ["/?p=morning", "/?p=afternoon", "/?p=evening", "/tasks", "/jobs", "/jobs?tab=leads", "/routines", "/pr", "/tracking", "/topics", "/resources", "/prompts"]) {
     await page.goto(path);
     await expectAccessible(page);
   }

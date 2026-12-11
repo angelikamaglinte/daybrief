@@ -103,6 +103,9 @@ export async function toggleHabitToday(id: string): Promise<ActionResult> {
   const day = todayStr();
   const key = { habitId_day: { habitId: id, day } };
   const had = await db.habitLog.findUnique({ where: key });
+  if (!had && (await db.topic.count({ where: { habitId: id, doneOn: day } }))) {
+    return fail(`${h.name} is done today from a topic you struck through. Untick the topic to undo it.`);
+  }
   if (had) await db.habitLog.delete({ where: key });
   else await db.habitLog.create({ data: { habitId: id, ownerId: v.ownerId, day } });
   refresh();
@@ -132,4 +135,36 @@ export async function setHabitRestWeekends(id: string, restWeekends: boolean): P
   await db.habit.updateMany({ where: { id, ownerId: v.ownerId }, data: { restWeekends } });
   refresh();
   return ok(restWeekends ? "Weekends won't break this streak" : "Weekends count for this streak");
+}
+
+/* ---------- Topics ---------- */
+export async function addTopics(_: unknown, f: FormData): Promise<ActionResult> {
+  const v = await requireViewer();
+  const d = parse(V.topicsSchema, f);
+  if (typeof d === "string") return fail(d);
+  const h = await db.habit.findFirst({ where: { id: d.habitId, ownerId: v.ownerId, kind: "manual" } });
+  if (!h) return fail("Pick one of your streaks");
+  const count = await db.topic.count({ where: { ownerId: v.ownerId } });
+  if (count + d.titles.length > (v.demo ? DEMO_ROW_LIMIT : 2000)) return fail("That's more topics than DayBrief keeps. Delete some finished ones first.");
+  await db.topic.createMany({ data: d.titles.map((title) => ({ ownerId: v.ownerId, habitId: h.id, title })) });
+  refresh();
+  return ok(d.titles.length === 1 ? `Added to ${h.name}` : `Added ${d.titles.length} topics to ${h.name}`);
+}
+
+/** Strike a topic through (counts its streak for today), or bring it back. */
+export async function toggleTopic(id: string): Promise<ActionResult> {
+  const v = await requireViewer();
+  const t = await db.topic.findFirst({ where: { id, ownerId: v.ownerId }, include: { habit: { select: { name: true } } } });
+  if (!t) return fail("That topic no longer exists");
+  const today = todayStr();
+  await db.topic.update({ where: { id }, data: { doneOn: t.doneOn ? null : today } });
+  refresh();
+  return ok(t.doneOn ? "Back on your list" : `Done. ${t.habit.name} counts for today`);
+}
+
+export async function deleteTopic(id: string): Promise<ActionResult> {
+  const v = await requireViewer();
+  await db.topic.deleteMany({ where: { id, ownerId: v.ownerId } });
+  refresh();
+  return ok("Topic deleted");
 }
