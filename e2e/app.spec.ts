@@ -139,6 +139,16 @@ test("the scheduler endpoint refuses calls without the cron secret", async ({ re
   expect((await request.get("/api/cron", { headers: { authorization: "Bearer wrong" } })).status()).toBe(401);
 });
 
+test("today: add a task from the Due card", async ({ page }) => {
+  await startDemo(page);
+  await page.goto("/?p=morning");
+  const due = page.locator("[data-slot=card]").filter({ has: page.getByText("Due today", { exact: true }) });
+  await due.getByLabel("New task for today").fill("Email the recruiter");
+  await due.getByRole("button", { name: "Add" }).click();
+  await expect(due.getByText("Email the recruiter")).toBeVisible();
+  await expect(due.getByLabel("New task for today")).toHaveValue("");
+});
+
 test("habits: tick one off, untick a mistake, and add a new habit", async ({ page }) => {
   await startDemo(page);
   const habits = page.locator("[data-slot=card]").filter({ has: page.getByText("Habits", { exact: true }) });
