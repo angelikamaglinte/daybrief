@@ -42,6 +42,7 @@ export async function getStreaks(ownerId: string, { visit = false } = {}) {
       restWeekends: h.restWeekends,
       ...streakOf(days, today, h.restWeekends),
       week: lastDays(days, today, 7),
+      history: lastDays(days, today, 35),
       nextTopic: topic ? { id: topic.id, title: topic.title } : null,
       fromTopicToday: topicDays.some((t) => t.habitId === h.id && t.doneOn === today),
     };

@@ -6,7 +6,7 @@ import { currentPeriod, fmtDate, todayStr, type Period } from "@/lib/time";
 import { Hero, Kpis, KpiSkeleton, PeriodTabs } from "@/components/today/hero";
 import { SummaryCard } from "@/components/today/summary";
 import { RoutineCards } from "@/components/today/routine-cards";
-import { StreaksCard } from "@/components/today/streaks";
+import { HabitsCard } from "@/components/today/habits";
 import { DatesOrDoneCard, DueCard, InboxCard, InterviewsCard, JobSearchCard, ScheduleCard, ScheduleSkeleton, SectionSkeleton } from "@/components/today/sections";
 
 export const dynamic = "force-dynamic";
@@ -47,7 +47,7 @@ export default async function Today({ searchParams }: { searchParams: Promise<{ 
 
       <Suspense fallback={<SectionSkeleton title="Needs your reply" />}><InboxCard /></Suspense>
       <Suspense fallback={<SectionSkeleton title="Due" />}><DueCard ownerId={ownerId} period={period} /></Suspense>
-      <Suspense fallback={<SectionSkeleton title="Streaks" rows={5} />}><StreaksCard ownerId={ownerId} /></Suspense>
+      <Suspense fallback={<SectionSkeleton title="Habits" rows={5} />}><HabitsCard ownerId={ownerId} /></Suspense>
       <Suspense fallback={<SectionSkeleton title="Job search" rows={4} />}><JobSearchCard ownerId={ownerId} demo={viewer.demo} /></Suspense>
       <Suspense fallback={<SectionSkeleton title="Interviews" />}><InterviewsCard /></Suspense>
       <Suspense fallback={<SectionSkeleton title="Key dates" />}><DatesOrDoneCard ownerId={ownerId} period={period} /></Suspense>

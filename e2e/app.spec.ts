@@ -139,14 +139,20 @@ test("the scheduler endpoint refuses calls without the cron secret", async ({ re
   expect((await request.get("/api/cron", { headers: { authorization: "Bearer wrong" } })).status()).toBe(401);
 });
 
-test("streaks: tick one off for today on the dashboard", async ({ page }) => {
+test("habits: tick one off, untick a mistake, and add a new habit", async ({ page }) => {
   await startDemo(page);
-  const streaks = page.locator("[data-slot=card]").filter({ has: page.getByText("Streaks", { exact: true }) });
-  const java = streaks.getByRole("button", { name: /Learning Java: mark done today/ });
-  await expect(java).toHaveAttribute("aria-pressed", "false");
-  await java.click();
-  await expect(streaks.getByRole("button", { name: /Learning Java: done today/ })).toHaveAttribute("aria-pressed", "true");
-  await expect(streaks.getByRole("img", { name: "Opened DayBrief: done today" })).toBeVisible();
+  const habits = page.locator("[data-slot=card]").filter({ has: page.getByText("Habits", { exact: true }) });
+  await expect(habits.getByRole("checkbox", { name: "Learning Java: mark done today" })).toHaveAttribute("aria-checked", "false");
+  await habits.getByRole("checkbox", { name: "Learning Java: mark done today" }).click();
+  await expect(habits.getByRole("checkbox", { name: /Learning Java: done today/ })).toHaveAttribute("aria-checked", "true");
+  await expect(habits.getByText("6 of 6 done today")).toBeVisible();
+  // A mis-tap is one more tap to undo.
+  await habits.getByRole("checkbox", { name: /Learning Java: done today/ }).click();
+  await expect(habits.getByRole("checkbox", { name: "Learning Java: mark done today" })).toHaveAttribute("aria-checked", "false");
+  await expect(habits.getByRole("checkbox", { name: /Opened DayBrief: this one counts by itself/ })).toHaveAttribute("aria-checked", "true");
+  await habits.getByLabel("New habit").fill("Read 20 minutes");
+  await habits.getByRole("button", { name: "Add" }).click();
+  await expect(habits.getByRole("checkbox", { name: "Read 20 minutes: mark done today" })).toBeVisible();
 });
 
 test("topics: add a list to a streak, and striking one through counts the streak today", async ({ page }) => {
@@ -161,7 +167,7 @@ test("topics: add a list to a streak, and striking one through counts the streak
   await java.getByRole("checkbox", { name: "Strike through Streams: map, filter, collect" }).click();
   await expect(java.getByRole("checkbox", { name: /Streams: map, filter, collect: done/ })).toBeVisible();
   await page.goto("/");
-  await expect(page.getByRole("button", { name: "Learning Java: done today from a topic" })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByRole("checkbox", { name: /Learning Java: done from a topic/ })).toHaveAttribute("aria-checked", "true");
   await expect(page.getByText("Next: Generics and wildcards")).toBeVisible();
 });
 
