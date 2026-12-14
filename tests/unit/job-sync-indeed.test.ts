@@ -10,6 +10,9 @@ vi.mock("@/lib/viewer", () => ({ getViewer: async () => null }));
 
 const { db } = await import("@/lib/db");
 const { syncStep } = await import("@/lib/job-sync");
+const { todayStr } = await import("@/lib/time");
+// The day the emails below arrived (30 hours ago), so the test doesn't depend on today's date.
+const emailDay = todayStr(new Date(Date.now() - 30 * 3600000));
 
 const owner = `test_indeed_${Date.now()}`;
 const ago = (h: number) => String(Date.now() - h * 3600000);
@@ -60,10 +63,10 @@ describe("Indeed confirmations", () => {
   it("repairs applications an older reader saved under “Indeed Apply”", async () => {
     // What the old reader left behind: one "Indeed Apply" application that swallowed all three
     // Indeed emails, plus VEERUM from its own careers site, and every email marked as read.
-    const old = await db.jobApplication.create({ data: { ownerId: owner, company: "Indeed Apply", role: "Senior Software Developer", appliedOn: "2026-12-07", source: "Indeed", status: "Applied", gmailId: "i1" } });
-    await db.jobApplication.create({ data: { ownerId: owner, company: "VEERUM", role: "Senior Software Developer", appliedOn: "2026-12-07", source: "Company site", status: "Applied", gmailId: "c1" } });
-    await db.applicationEmail.createMany({ data: ["i1", "i2", "i3"].map((g) => ({ ownerId: owner, gmailId: g, kind: "applied", date: "2026-12-08", applicationId: old.id })) });
-    await db.applicationEmail.create({ data: { ownerId: owner, gmailId: "c1", kind: "applied", date: "2026-12-07" } });
+    const old = await db.jobApplication.create({ data: { ownerId: owner, company: "Indeed Apply", role: "Senior Software Developer", appliedOn: emailDay, source: "Indeed", status: "Applied", gmailId: "i1" } });
+    await db.jobApplication.create({ data: { ownerId: owner, company: "VEERUM", role: "Senior Software Developer", appliedOn: emailDay, source: "Company site", status: "Applied", gmailId: "c1" } });
+    await db.applicationEmail.createMany({ data: ["i1", "i2", "i3"].map((g) => ({ ownerId: owner, gmailId: g, kind: "applied", date: emailDay, applicationId: old.id })) });
+    await db.applicationEmail.create({ data: { ownerId: owner, gmailId: "c1", kind: "applied", date: emailDay } });
     await db.setting.create({ data: { ownerId: owner, key: "jobSync", value: JSON.stringify({ pending: [], total: 4, startedAt: 1, cursor: Math.floor(Date.now() / 1000), lastAt: Date.now(), more: false }) } });
 
     const apps = await syncAll();
