@@ -6,6 +6,10 @@ import { CardHead as Head, pill } from "@/components/card-head";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { TaskCheck } from "@/components/task-check";
+import { ActionForm, SubmitButton } from "@/components/action-form";
+import { TextInput } from "@/components/form-controls";
+import { addTask } from "@/lib/actions";
+import { Plus } from "lucide-react";
 import { Empty, ErrorNote } from "@/components/page-shell";
 import { getInbox, getUpcomingEvents, type CalEvent } from "@/lib/google";
 import { needsAttention } from "@/lib/google-parse";
@@ -158,6 +162,13 @@ export async function DueCard({ ownerId, period }: { ownerId: string; period: Pe
             <TaskRows items={later} today={today} />
           </div>
         )}
+        {/* Quick add: due today (tomorrow on the evening brief). More options are on the Tasks page. */}
+        <ActionForm action={addTask} className="flex gap-2 border-t pt-3">
+          <label htmlFor="quick-task" className="sr-only">{period === "evening" ? "New task for tomorrow" : "New task for today"}</label>
+          <TextInput id="quick-task" name="title" required placeholder={period === "evening" ? "Add a task for tomorrow" : "Add a task for today"} className="flex-1" />
+          <input type="hidden" name="due" value={horizon} />
+          <SubmitButton variant="outline"><Plus /> Add</SubmitButton>
+        </ActionForm>
       </CardContent>
     </Card>
   );
